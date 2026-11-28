@@ -1,0 +1,207 @@
+"""Pydantic request/response schemas for the StrideDesk API."""
+
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Literal, Optional
+
+from pydantic import BaseModel, Field
+
+CustomerStatus = Literal["new", "pending", "call_scheduled", "success", "rejected"]
+DmTone = Literal["friendly", "punchy", "coach"]
+
+
+class ProductIn(BaseModel):
+    name: str = Field(..., min_length=1, max_length=160)
+    category: str = "Supplements"
+    price: float = 0.0
+    pitch: str = ""
+    keywords: list[str] = Field(default_factory=list)
+    product_url: str = ""
+    active: bool = True
+
+
+class ProductOut(ProductIn):
+    id: int
+    created_at: datetime
+
+
+class ActivityOut(BaseModel):
+    id: int
+    customer_id: int
+    event_type: str
+    summary: str
+    metadata: dict = Field(default_factory=dict)
+    created_at: datetime
+
+
+class CustomerOut(BaseModel):
+    id: int
+    platform: str
+    username: str
+    username_norm: str
+    display_name: str
+    avatar_url: str
+    profile_url: str
+    dm_url: str
+    external_post_id: str
+    post_url: str
+    post_text: str
+    post_created_at: Optional[datetime] = None
+    matched_keywords: list[str] = Field(default_factory=list)
+    source_mode: str
+    intent_score: int
+    fitness_goal: str
+    recommended_product: str
+    pain_points: list[str] = Field(default_factory=list)
+    assistant_summary: str
+    drafted_dm: str
+    dm_tone: str
+    status: CustomerStatus
+    email: str
+    phone: str
+    deal_value: float
+    tags: list[str] = Field(default_factory=list)
+    notes: str
+    dm_sent_count: int
+    last_dm_at: Optional[datetime] = None
+    call_scheduled_at: Optional[datetime] = None
+    call_duration_mins: int
+    call_title: str
+    call_meeting_link: str
+    call_notes: str
+    calendar_added: bool
+    created_at: datetime
+    updated_at: datetime
+    activities: list[ActivityOut] = Field(default_factory=list)
+
+
+class CustomerUpdate(BaseModel):
+    status: Optional[CustomerStatus] = None
+    display_name: Optional[str] = None
+    email: Optional[str] = None
+    phone: Optional[str] = None
+    deal_value: Optional[float] = None
+    recommended_product: Optional[str] = None
+    tags: Optional[list[str]] = None
+    notes: Optional[str] = None
+    drafted_dm: Optional[str] = None
+    dm_tone: Optional[DmTone] = None
+
+
+class ScheduleCallIn(BaseModel):
+    start_at: datetime
+    duration_mins: int = Field(default=30, ge=5, le=240)
+    title: Optional[str] = None
+    meeting_link: str = ""
+    notes: str = ""
+    mark_calendar_added: bool = False
+
+
+class CalendarEventOut(BaseModel):
+    id: int
+    customer_id: int
+    customer_username: str
+    customer_display_name: str
+    platform: str
+    title: str
+    start_at: datetime
+    duration_mins: int
+    meeting_link: str
+    notes: str
+    calendar_synced: bool
+    google_calendar_url: str
+    outlook_calendar_url: str
+    ics_download_url: str
+    created_at: datetime
+
+
+class ScrapeRequest(BaseModel):
+    platforms: list[str] = Field(default_factory=lambda: ["reddit", "x", "bluesky", "mastodon", "lemmy"])
+    keywords: Optional[list[str]] = None
+    reddit_subreddits: Optional[list[str]] = None
+    reddit_search_all: Optional[bool] = None
+    limit_per_platform: int = Field(default=10, ge=1, le=50)
+    min_intent_score: int = Field(default=30, ge=0, le=100)
+
+
+class InboxResetIn(BaseModel):
+    mode: Literal["clear_inbox", "full_reset"] = "clear_inbox"
+
+
+class ManualIngestItem(BaseModel):
+    platform: str = Field(..., min_length=1, max_length=40)
+    username: str = Field(..., min_length=1, max_length=255)
+    display_name: str = ""
+    post_text: str = Field(..., min_length=1)
+    post_url: str = ""
+    external_post_id: str = ""
+    profile_url: str = ""
+    avatar_url: str = ""
+    user_external_id: str = ""
+
+
+class ManualIngestBatch(BaseModel):
+    items: list[ManualIngestItem] = Field(..., min_length=1)
+
+
+class ScrapeRunOut(BaseModel):
+    id: int
+    started_at: datetime
+    finished_at: Optional[datetime] = None
+    platforms: list[str]
+    keywords: list[str]
+    mode: str
+    found_total: int
+    inserted_new: int
+    skipped_duplicate_post: int
+    skipped_duplicate_user: int
+    skipped_low_relevance: int
+    status: str
+    notes: str
+
+
+class AssistantMessageTurn(BaseModel):
+    role: Literal["user", "assistant"]
+    text: str
+
+
+class AssistantQueryIn(BaseModel):
+    message: str = Field(..., min_length=1)
+    customer_id: Optional[int] = None
+    tone: DmTone = "friendly"
+    history: list[AssistantMessageTurn] = Field(default_factory=list)
+
+
+class AssistantAction(BaseModel):
+    type: str
+    label: str
+    payload: dict = Field(default_factory=dict)
+
+
+class AssistantResponseOut(BaseModel):
+    reply: str
+    engine: str  # local-scout | xai-grok | gemini | openai
+    suggested_dm: Optional[str] = None
+    actions: list[AssistantAction] = Field(default_factory=list)
+
+
+class SettingsPayload(BaseModel):
+    brand_name: str = "StrideDesk Fitness"
+    client_name: str = "Maya"
+    target_region: str = "India"
+    currency_symbol: str = "₹"
+    target_keywords: list[str] = Field(default_factory=list)
+    enabled_platforms: list[str] = Field(default_factory=list)
+    reddit_subreddits: list[str] = Field(default_factory=list)
+    reddit_search_all: bool = True
+    default_dm_tone: DmTone = "friendly"
+    default_meeting_link: str = ""
+    llm_provider: Literal["local", "xai", "gemini", "openai"] = "local"
+    llm_api_key: str = ""
+    llm_model: str = ""
+    x_bearer_token: str = ""
+    reddit_client_id: str = ""
+    reddit_client_secret: str = ""
+    apify_token: str = ""
+    apify_dataset_ids: list[str] = Field(default_factory=list)
