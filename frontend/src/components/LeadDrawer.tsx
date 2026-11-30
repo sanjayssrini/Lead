@@ -148,21 +148,21 @@ export const LeadDrawer: React.FC<LeadDrawerProps> = ({
         <form onSubmit={handleSave} style={{ display: "flex", flexDirection: "column", gap: 12 }}>
           <div className="form-grid">
             <div className="field">
-              <label>CRM Status</label>
+              <label>Customer Status</label>
               <select
                 value={status}
                 onChange={(e) => setStatus(e.target.value as CustomerStatus)}
               >
-                <option value="new">Fresh Lead (Inbox)</option>
-                <option value="pending">DM Sent (Waiting Reply)</option>
+                <option value="new">New Lead (Ready to Message)</option>
+                <option value="pending">Waiting Reply (Messaged)</option>
                 <option value="call_scheduled">Call Booked</option>
-                <option value="success">Customer Won</option>
-                <option value="rejected">Not a Fit / Passed</option>
+                <option value="success">Bought Product! (Won)</option>
+                <option value="rejected">Skipped</option>
               </select>
             </div>
 
             <div className="field">
-              <label>Estimated Deal Value (₹ / $)</label>
+              <label>Order Amount (₹ / $)</label>
               <input
                 type="number"
                 step="0.01"
@@ -223,12 +223,12 @@ export const LeadDrawer: React.FC<LeadDrawerProps> = ({
           </div>
 
           <div className="field">
-            <label>Client CRM Notes</label>
+            <label>Your Personal Notes</label>
             <textarea
               rows={4}
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
-              placeholder="Track objections, sample flavor sent, follow-up date..."
+              placeholder="Track what flavors they like, follow-up reminders, etc."
             />
           </div>
 
@@ -238,14 +238,14 @@ export const LeadDrawer: React.FC<LeadDrawerProps> = ({
               className="btn btn-sm"
               style={{ color: "#9B2C2C", borderColor: "#E4B4B4" }}
               onClick={() => onDelete(customer)}
-              title="Deletes card while keeping user & post blocked in dedupe ledger"
+              title="Removes this person from your list and remembers them so they won't appear again"
             >
               <Trash2 size={13} />
-              Remove Card (Keep Dedupe Lock)
+              Remove Person
             </button>
             <button type="submit" className="btn btn-primary" disabled={saving}>
               <Save size={14} />
-              {saving ? "Saving..." : "Save Record"}
+              {saving ? "Saving..." : "Save Changes"}
             </button>
           </div>
         </form>

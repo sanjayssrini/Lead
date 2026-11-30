@@ -117,12 +117,12 @@ class CalendarEventOut(BaseModel):
 
 
 class ScrapeRequest(BaseModel):
-    platforms: list[str] = Field(default_factory=lambda: ["reddit", "x", "bluesky", "mastodon", "lemmy"])
+    platforms: list[str] = Field(default_factory=lambda: ["reddit", "instagram", "x", "threads", "facebook"])
     keywords: Optional[list[str]] = None
     reddit_subreddits: Optional[list[str]] = None
     reddit_search_all: Optional[bool] = None
     limit_per_platform: int = Field(default=10, ge=1, le=50)
-    min_intent_score: int = Field(default=30, ge=0, le=100)
+    min_intent_score: int = Field(default=25, ge=0, le=100)
 
 
 class InboxResetIn(BaseModel):
@@ -203,5 +203,8 @@ class SettingsPayload(BaseModel):
     x_bearer_token: str = ""
     reddit_client_id: str = ""
     reddit_client_secret: str = ""
+    threads_access_token: str = ""
+    instagram_access_token: str = ""
+    instagram_user_id: str = ""
     apify_token: str = ""
     apify_dataset_ids: list[str] = Field(default_factory=list)

@@ -79,7 +79,7 @@ DEFAULT_SETTINGS = {
         "recovery",
         "fitness",
     ],
-    "enabled_platforms": ["reddit", "x", "bluesky", "mastodon", "lemmy"],
+    "enabled_platforms": ["reddit", "instagram", "x", "threads", "facebook"],
     "reddit_subreddits": [
         "Fitness_India",
         "indianfitness",
@@ -98,6 +98,9 @@ DEFAULT_SETTINGS = {
     "x_bearer_token": "",
     "reddit_client_id": "",
     "reddit_client_secret": "",
+    "threads_access_token": "",
+    "instagram_access_token": "",
+    "instagram_user_id": "",
     "apify_token": "",
     "apify_dataset_ids": [],
 }
@@ -128,20 +131,20 @@ SAMPLE_CANDIDATES = [
         "external_post_id": "sample_in_ig_03",
     },
     {
-        "platform": "reddit",
+        "platform": "threads",
         "username": "pune_home_cardio",
-        "display_name": "u/pune_home_cardio",
+        "display_name": "Kriti Verma",
         "post_text": "Starting postpartum & PCOS-friendly home workouts next week—worth buying heavy fabric resistance bands that don't roll up?",
-        "post_url": "https://www.reddit.com/r/TwoXIndia/comments/sample_in_04/",
-        "external_post_id": "sample_in_rd_04",
+        "post_url": "https://www.threads.com/@pune_home_cardio/post/sample_in_04",
+        "external_post_id": "sample_in_th_04",
     },
     {
-        "platform": "x",
+        "platform": "facebook",
         "username": "vikram_10k",
         "display_name": "Vikram Nair",
         "post_text": "Legs are wrecked after Bengaluru 10k prep this week. Anyone have magnesium or recovery balm recommendations that actually help soreness?",
-        "post_url": "https://x.com/vikram_10k/status/1800000105",
-        "external_post_id": "sample_in_x_05",
+        "post_url": "https://www.facebook.com/vikram_10k/posts/sample_in_05",
+        "external_post_id": "sample_in_fb_05",
     },
 ]
 
@@ -174,6 +177,11 @@ def ensure_defaults(db: Session) -> dict:
     try:
         loaded = json.loads(setting_row.value_json)
         merged = {**DEFAULT_SETTINGS, **loaded}
+        deprecated = {"bluesky", "mastodon", "lemmy"}
+        if any(p in deprecated for p in merged.get("enabled_platforms", [])):
+            merged["enabled_platforms"] = list(DEFAULT_SETTINGS["enabled_platforms"])
+            setting_row.value_json = json.dumps(merged)
+            db.commit()
         return merged
     except Exception:
         return dict(DEFAULT_SETTINGS)
@@ -192,7 +200,7 @@ def load_sample_leads(db: Session, settings: dict):
         db=db,
         candidates=aged_samples,
         mode="sample",
-        platforms=["reddit", "x", "instagram"],
+        platforms=["reddit", "instagram", "x", "threads", "facebook"],
         keywords=settings.get("target_keywords", DEFAULT_SETTINGS["target_keywords"]),
         min_intent_score=0,
         tone=settings.get("default_dm_tone", "friendly"),

@@ -1,12 +1,14 @@
 import React, { useEffect, useState } from "react";
 import {
   CalendarPlus,
+  Check,
+  CheckCircle2,
   Clock,
   ExternalLink,
   MessageSquareShare,
-  PanelRightOpen,
-  RefreshCw,
+  StickyNote,
   Trash2,
+  XCircle,
 } from "lucide-react";
 import type { Customer, CustomerStatus, DmTone } from "../types";
 import { PlatformBadge } from "./PlatformBadge";
@@ -22,42 +24,30 @@ interface LeadCardProps {
   onOpenSchedule: (c: Customer) => void;
   onDelete: (c: Customer) => void;
   onSaveDraft: (c: Customer, draftText: string) => void;
+  onSaveNote: (c: Customer, noteText: string) => Promise<void>;
   onRegenerateDm: (c: Customer, tone: DmTone) => void;
 }
 
-const STATUS_BUTTONS: { value: CustomerStatus; label: string }[] = [
-  { value: "pending", label: "DM Sent" },
-  { value: "call_scheduled", label: "Book Call" },
-  { value: "success", label: "Won" },
-  { value: "rejected", label: "Pass" },
-];
-
 const STATUS_BADGE_TEXT: Record<CustomerStatus, string> = {
-  new: "Fresh Lead",
-  pending: "DM Sent",
+  new: "New",
+  pending: "Waiting Reply",
   call_scheduled: "Call Booked",
-  success: "Won",
-  rejected: "Passed",
+  success: "Bought!",
+  rejected: "Skipped",
 };
 
-function formatPostTimestamp(iso: string | null, fallbackIso: string): { text: string; isPostTime: boolean } {
+function formatPostTimestamp(iso: string | null, fallbackIso: string): string {
   const target = iso || fallbackIso;
   const d = new Date(target);
-  if (Number.isNaN(d.getTime())) return { text: "", isPostTime: Boolean(iso) };
-  const diffMins = Math.max(0, Math.round((Date.now() - d.getTime()) / 60000));
-  let rel = "";
-  if (diffMins < 60) rel = `${diffMins}m ago`;
-  else if (diffMins < 1440) rel = `${Math.floor(diffMins / 60)}h ago`;
-  else rel = `${Math.floor(diffMins / 1440)}d ago`;
-
-  const formatted = d.toLocaleString(undefined, {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-  return { text: `${formatted} (${rel})`, isPostTime: Boolean(iso) };
+  if (Number.isNaN(d.getTime())) return "";
+  const mins = Math.max(0, Math.round((Date.now() - d.getTime()) / 60000));
+  const rel =
+    mins < 60
+      ? `${mins}m ago`
+      : mins < 1440
+      ? `${Math.floor(mins / 60)}h ago`
+      : `${Math.floor(mins / 1440)}d ago`;
+  return `${iso ? "Posted" : "Added"} ${rel}`;
 }
 
 export const LeadCard: React.FC<LeadCardProps> = ({
@@ -71,33 +61,21 @@ export const LeadCard: React.FC<LeadCardProps> = ({
   onOpenSchedule,
   onDelete,
   onSaveDraft,
-  onRegenerateDm,
+  onSaveNote,
 }) => {
   const [draft, setDraft] = useState(customer.drafted_dm);
+  const [note, setNote] = useState(customer.notes || "");
+  const [noteSaved, setNoteSaved] = useState(false);
 
   useEffect(() => {
     setDraft(customer.drafted_dm);
-  }, [customer.drafted_dm, customer.id]);
-
-  const intentClass =
-    customer.intent_score >= 70
-      ? "intent-high"
-      : customer.intent_score >= 45
-      ? "intent-warm"
-      : "intent-cool";
-
-  const intentText =
-    customer.intent_score >= 70
-      ? `Hot Lead · ${customer.intent_score}%`
-      : customer.intent_score >= 45
-      ? `Warm · ${customer.intent_score}%`
-      : `Casual · ${customer.intent_score}%`;
+    setNote(customer.notes || "");
+    setNoteSaved(false);
+  }, [customer.drafted_dm, customer.notes, customer.id]);
 
   const initials = (customer.display_name || customer.username || "?")
     .slice(0, 2)
     .toUpperCase();
-
-  const postTime = formatPostTimestamp(customer.post_created_at, customer.created_at);
 
   return (
     <article
@@ -118,57 +96,48 @@ export const LeadCard: React.FC<LeadCardProps> = ({
             <div className="lead-handle">
               <PlatformBadge platform={customer.platform} />
               <span>@{customer.username}</span>
-              {customer.dm_sent_count > 0 && <span>· DM×{customer.dm_sent_count}</span>}
+              <span>·</span>
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                <Clock size={11} />
+                {formatPostTimestamp(customer.post_created_at, customer.created_at)}
+              </span>
             </div>
           </div>
         </div>
 
-        <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-          <span className={`intent-badge ${intentClass}`}>{intentText}</span>
-          <button
-            type="button"
-            className="btn btn-sm"
-            style={{ padding: "4px 7px" }}
-            title="Delete card (user remains blocked from re-scraping)"
-            onClick={(e) => {
-              e.stopPropagation();
-              onDelete(customer);
-            }}
-          >
-            <Trash2 size={13} color="var(--ink-muted)" />
-          </button>
-        </div>
-      </div>
-
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          gap: 6,
-          fontSize: 12,
-          fontFamily: "var(--font-mono)",
-          color: "var(--ink-secondary)",
-        }}
-      >
-        <Clock size={12} color="var(--ink-muted)" />
-        <span>
-          {postTime.isPostTime ? "Posted" : "Captured"} {postTime.text}
-        </span>
+        <button
+          type="button"
+          className="btn btn-sm"
+          style={{ padding: "4px 6px", borderColor: "transparent" }}
+          title="Remove"
+          onClick={(e) => {
+            e.stopPropagation();
+            onDelete(customer);
+          }}
+        >
+          <Trash2 size={14} color="var(--ink-muted)" />
+        </button>
       </div>
 
       <div className="post-quote">{customer.post_text}</div>
 
-      <div className="fit-row">
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
         <span className="product-chip">
-          Pitch: {customer.recommended_product} ({currencySymbol}
-          {customer.deal_value.toFixed(0)})
+          {customer.recommended_product} · {currencySymbol}
+          {customer.deal_value.toFixed(0)}
         </span>
-        <span style={{ color: "var(--ink-muted)", fontSize: 12 }}>
-          Goal: <strong style={{ color: "var(--ink-secondary)" }}>{customer.fitness_goal}</strong>
-        </span>
+        {customer.post_url && (
+          <a
+            href={customer.post_url}
+            target="_blank"
+            rel="noreferrer"
+            onClick={(e) => e.stopPropagation()}
+            style={{ fontSize: 12, color: "var(--ink-secondary)", fontWeight: 600, textDecoration: "none" }}
+          >
+            See post <ExternalLink size={11} />
+          </a>
+        )}
       </div>
-
-      <div className="scout-note">{customer.assistant_summary}</div>
 
       {customer.call_scheduled_at && customer.status === "call_scheduled" && (
         <div
@@ -179,37 +148,16 @@ export const LeadCard: React.FC<LeadCardProps> = ({
             color: "var(--status-call)",
             fontSize: 12.5,
             fontWeight: 600,
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-            gap: 8,
           }}
         >
-          <span>Call: {new Date(customer.call_scheduled_at).toLocaleString()}</span>
-          <span>{customer.calendar_added ? "Calendar synced" : "Local only"}</span>
+          Call: {new Date(customer.call_scheduled_at).toLocaleString()}
         </div>
       )}
 
       <div className="dm-box" onClick={(e) => e.stopPropagation()}>
-        <div className="dm-box-top">
-          <span className="dm-box-label">Suggested DM (Editable)</span>
-          <div className="tone-switch">
-            {(["friendly", "punchy", "coach"] as DmTone[]).map((tone) => (
-              <button
-                key={tone}
-                type="button"
-                className={`tone-chip ${customer.dm_tone === tone ? "active" : ""}`}
-                onClick={() => onRegenerateDm(customer, tone)}
-                title={`Rewrite in ${tone} tone`}
-              >
-                {tone}
-              </button>
-            ))}
-          </div>
-        </div>
-
         <textarea
           className="dm-textarea"
+          style={{ minHeight: 60 }}
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
           onBlur={() => {
@@ -218,79 +166,74 @@ export const LeadCard: React.FC<LeadCardProps> = ({
             }
           }}
         />
+        <button
+          type="button"
+          className="btn btn-primary"
+          style={{ width: "100%" }}
+          onClick={() => onOpenDm(customer, draft)}
+        >
+          <MessageSquareShare size={15} />
+          Send DM on {customer.platform}
+        </button>
+      </div>
 
-        <div className="card-cta-row">
-          <button
-            type="button"
-            className="btn btn-primary btn-sm"
-            onClick={() => onOpenDm(customer, draft)}
-          >
-            <MessageSquareShare size={14} />
-            Copy Message &amp; Open DM
-          </button>
-
-          {customer.post_url && (
-            <a
-              className="btn btn-sm"
-              href={customer.post_url}
-              target="_blank"
-              rel="noreferrer"
-            >
-              <ExternalLink size={13} />
-              View Post
-            </a>
-          )}
-
-          <button
-            type="button"
-            className="btn btn-sm"
-            onClick={() => onRegenerateDm(customer, customer.dm_tone || "friendly")}
-            title="Regenerate DM opener"
-          >
-            <RefreshCw size={13} />
-          </button>
-
-          <button
-            type="button"
-            className="btn btn-sm"
-            style={{ marginLeft: "auto" }}
-            onClick={() => onOpenDetail(customer)}
-          >
-            <PanelRightOpen size={13} />
-            Details
-          </button>
-        </div>
+      <div className="quick-note-bar" onClick={(e) => e.stopPropagation()}>
+        <StickyNote size={13} color="var(--ink-muted)" />
+        <input
+          value={note}
+          onChange={(e) => setNote(e.target.value)}
+          onBlur={async () => {
+            if (note !== (customer.notes || "")) {
+              await onSaveNote(customer, note);
+              setNoteSaved(true);
+              setTimeout(() => setNoteSaved(false), 1800);
+            }
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") e.currentTarget.blur();
+          }}
+          placeholder="Add a quick note (auto-saves)..."
+        />
+        {noteSaved && (
+          <span style={{ fontSize: 11, color: "var(--status-success)", fontWeight: 700, display: "inline-flex", alignItems: "center", gap: 3 }}>
+            <Check size={11} /> Saved
+          </span>
+        )}
       </div>
 
       <div className="status-bar" onClick={(e) => e.stopPropagation()}>
         <span className={`status-tag ${customer.status}`}>
           {STATUS_BADGE_TEXT[customer.status]}
         </span>
-        <div style={{ display: "flex", gap: 4, flexWrap: "wrap", marginLeft: "auto" }}>
-          {STATUS_BUTTONS.map((opt) => (
-            <button
-              key={opt.value}
-              type="button"
-              className={`status-pill ${
-                customer.status === opt.value ? `active-${opt.value}` : ""
-              }`}
-              onClick={() => {
-                if (opt.value === "call_scheduled") {
-                  onOpenSchedule(customer);
-                } else {
-                  onUpdateStatus(customer, opt.value);
-                }
-              }}
-            >
-              {opt.value === "call_scheduled" ? (
-                <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
-                  <CalendarPlus size={11} /> {opt.label}
-                </span>
-              ) : (
-                opt.label
-              )}
-            </button>
-          ))}
+        <div style={{ display: "flex", gap: 5, flexWrap: "wrap", marginLeft: "auto" }}>
+          <button
+            type="button"
+            className={`status-pill ${customer.status === "call_scheduled" ? "active-call_scheduled" : ""}`}
+            onClick={() => onOpenSchedule(customer)}
+          >
+            <CalendarPlus size={12} /> Book Call
+          </button>
+          <button
+            type="button"
+            className={`status-pill ${customer.status === "success" ? "active-success" : ""}`}
+            onClick={() => onUpdateStatus(customer, "success")}
+          >
+            <CheckCircle2 size={12} /> Bought!
+          </button>
+          <button
+            type="button"
+            className={`status-pill ${customer.status === "rejected" ? "active-rejected" : ""}`}
+            onClick={() => onUpdateStatus(customer, "rejected")}
+          >
+            <XCircle size={12} /> Skip
+          </button>
+          <button
+            type="button"
+            className="status-pill"
+            onClick={() => onOpenDetail(customer)}
+          >
+            Notes
+          </button>
         </div>
       </div>
     </article>

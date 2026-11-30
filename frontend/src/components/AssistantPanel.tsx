@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { CornerDownLeft, PanelRightClose, Terminal } from "lucide-react";
+import { CornerDownLeft, MessageCircleHeart, X } from "lucide-react";
 import { api } from "../api";
 import type { AssistantAction, AssistantMessage, Customer, DmTone } from "../types";
 
@@ -11,12 +11,11 @@ interface AssistantPanelProps {
 }
 
 const QUICK_PROMPTS = [
-  "Daily briefing",
-  "Who should I DM first?",
-  "Why did they score this?",
-  "Rewrite DM punchy",
-  "Handle price objection",
-  "Find 10 leads",
+  "Who should I message first?",
+  "Make the message warmer",
+  "What if they say it's too expensive?",
+  "How are my sales doing?",
+  "Find 10 new customers",
 ];
 
 export const AssistantPanel: React.FC<AssistantPanelProps> = ({
@@ -29,8 +28,7 @@ export const AssistantPanel: React.FC<AssistantPanelProps> = ({
     {
       id: "welcome",
       role: "assistant",
-      engine: "local-scout",
-      text: "Hey—I'm Scout. Think of me as your no-nonsense growth desk partner. Pick any lead card to brainstorm a custom DM, ask who's hottest in your inbox, or tell me to run a fresh social sweep.",
+      text: "Hi! I'm your personal fitness sales assistant. Ask me who to message first, ask me to rewrite any DM, or tell me what kind of customers to go find!",
     },
   ]);
   const [input, setInput] = useState("");
@@ -71,7 +69,6 @@ export const AssistantPanel: React.FC<AssistantPanelProps> = ({
           id: `a-${Date.now()}`,
           role: "assistant",
           text: res.reply,
-          engine: res.engine,
           actions: res.actions,
         },
       ]);
@@ -81,7 +78,7 @@ export const AssistantPanel: React.FC<AssistantPanelProps> = ({
         {
           id: `e-${Date.now()}`,
           role: "assistant",
-          text: `Ran into a snag talking to the backend: ${String(err)}`,
+          text: `Sorry, something hiccuped: ${String(err)}`,
         },
       ]);
     } finally {
@@ -90,94 +87,87 @@ export const AssistantPanel: React.FC<AssistantPanelProps> = ({
   };
 
   return (
-    <aside className="assistant-panel">
-      <div className="assistant-head">
-        <div className="assistant-title-wrap">
-          <div className="assistant-title">
-            <Terminal size={17} color="var(--accent)" />
-            Scout Copilot
+    <div className="drawer-backdrop" onClick={onClose}>
+      <aside className="drawer-card assistant-drawer" onClick={(e) => e.stopPropagation()}>
+        <div className="assistant-head">
+          <div>
+            <div
+              style={{
+                fontFamily: "var(--font-serif)",
+                fontSize: 19,
+                fontWeight: 600,
+                display: "flex",
+                alignItems: "center",
+                gap: 8,
+              }}
+            >
+              <MessageCircleHeart size={19} color="var(--accent)" />
+              Your Sales Assistant
+            </div>
+            <div style={{ fontSize: 12.5, color: "var(--ink-muted)" }}>
+              {selectedCustomer
+                ? `Helping with ${selectedCustomer.display_name || selectedCustomer.username}`
+                : "Here whenever you need help"}
+            </div>
           </div>
-          <div className="assistant-sub">Sharp, blunt fitness outreach partner</div>
-        </div>
-        <button className="btn btn-sm" onClick={onClose} title="Collapse assistant">
-          <PanelRightClose size={14} />
-        </button>
-      </div>
-
-      <div className="assistant-context-bar">
-        {selectedCustomer ? (
-          <span>
-            Focused on <strong>@{selectedCustomer.username}</strong> ({selectedCustomer.platform} · {selectedCustomer.intent_score}/100)
-          </span>
-        ) : (
-          <span>Watching entire CRM database</span>
-        )}
-      </div>
-
-      <div className="assistant-messages">
-        {messages.map((m) => (
-          <div key={m.id} className={`chat-bubble ${m.role}`}>
-            <div>{m.text}</div>
-            {m.actions && m.actions.length > 0 && (
-              <div className="chat-actions">
-                {m.actions.map((act, idx) => (
-                  <button
-                    key={idx}
-                    type="button"
-                    className="btn btn-soft btn-sm"
-                    onClick={() => onExecuteAction(act)}
-                  >
-                    {act.label}
-                  </button>
-                ))}
-              </div>
-            )}
-            {m.engine && m.role === "assistant" && (
-              <div
-                style={{
-                  marginTop: 6,
-                  fontFamily: "var(--font-mono)",
-                  fontSize: 10.5,
-                  color: "var(--ink-muted)",
-                }}
-              >
-                via {m.engine}
-              </div>
-            )}
-          </div>
-        ))}
-        {thinking && (
-          <div className="chat-bubble assistant" style={{ color: "var(--ink-muted)" }}>
-            Checking your leads...
-          </div>
-        )}
-        <div ref={endRef} />
-      </div>
-
-      <div className="assistant-prompts">
-        {QUICK_PROMPTS.map((q) => (
-          <button key={q} type="button" className="prompt-chip" onClick={() => sendQuery(q)}>
-            {q}
+          <button className="btn btn-sm" onClick={onClose} aria-label="Close assistant">
+            <X size={15} />
           </button>
-        ))}
-      </div>
+        </div>
 
-      <form
-        className="assistant-input-bar"
-        onSubmit={(e) => {
-          e.preventDefault();
-          sendQuery(input);
-        }}
-      >
-        <input
-          value={input}
-          onChange={(e) => setInput(e.target.value)}
-          placeholder="Ask Scout anything about leads, DMs, calls..."
-        />
-        <button type="submit" className="btn btn-primary btn-sm" disabled={thinking}>
-          <CornerDownLeft size={14} />
-        </button>
-      </form>
-    </aside>
+        <div className="assistant-messages">
+          {messages.map((m) => (
+            <div key={m.id} className={`chat-bubble ${m.role}`}>
+              <div>{m.text}</div>
+              {m.actions && m.actions.length > 0 && (
+                <div className="chat-actions">
+                  {m.actions.map((act, idx) => (
+                    <button
+                      key={idx}
+                      type="button"
+                      className="btn btn-soft btn-sm"
+                      onClick={() => onExecuteAction(act)}
+                    >
+                      {act.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          ))}
+          {thinking && (
+            <div className="chat-bubble assistant" style={{ color: "var(--ink-muted)" }}>
+              Thinking...
+            </div>
+          )}
+          <div ref={endRef} />
+        </div>
+
+        <div className="assistant-prompts">
+          {QUICK_PROMPTS.map((q) => (
+            <button key={q} type="button" className="prompt-chip" onClick={() => sendQuery(q)}>
+              {q}
+            </button>
+          ))}
+        </div>
+
+        <form
+          className="assistant-input-bar"
+          onSubmit={(e) => {
+            e.preventDefault();
+            sendQuery(input);
+          }}
+        >
+          <input
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            placeholder="Ask me anything..."
+          />
+          <button type="submit" className="btn btn-primary btn-sm" disabled={thinking}>
+            <CornerDownLeft size={14} />
+          </button>
+        </form>
+      </aside>
+    </div>
   );
 };

@@ -125,6 +125,9 @@ export interface SettingsConfig {
   x_bearer_token: string;
   reddit_client_id: string;
   reddit_client_secret: string;
+  threads_access_token: string;
+  instagram_access_token: string;
+  instagram_user_id: string;
   apify_token: string;
   apify_dataset_ids: string[];
 }

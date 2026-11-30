@@ -54,8 +54,10 @@ def test_indian_audience_defaults_and_reddit_x_enabled(client):
     cfg = client.get("/api/settings").json()
     assert cfg["target_region"] == "India"
     assert cfg["currency_symbol"] == "₹"
-    assert "reddit" in cfg["enabled_platforms"]
-    assert "x" in cfg["enabled_platforms"]
+    assert set(cfg["enabled_platforms"]) == {"reddit", "instagram", "x", "threads", "facebook"}
+    assert "bluesky" not in cfg["enabled_platforms"]
+    assert "mastodon" not in cfg["enabled_platforms"]
+    assert "lemmy" not in cfg["enabled_platforms"]
     assert cfg["reddit_search_all"] is True
     assert "Fitness_India" in cfg["reddit_subreddits"]
 
@@ -100,5 +102,25 @@ def test_smart_competitor_budget_timestamp_and_subreddit_assistant(client):
         json={"message": "Add subreddit r/bangalore"},
     ).json()
     assert any(a["type"] == "add_subreddit" and a["payload"]["subreddit"] == "bangalore" for a in sub["actions"])
+
+
+def test_buyer_question_scores_higher_than_advisor_comment():
+    from backend.intelligence import analyze_lead
+
+    buyer = analyze_lead("u1", "Buyer", "Should I buy whey protein or creatine for muscle recovery?", ["protein"], [])
+    advisor = analyze_lead("u2", "Advisor", "You should try using protein and take 5g creatine daily.", ["protein"], [])
+    assert buyer["intent_score"] > advisor["intent_score"]
+
+
+def test_social_buyer_filter_rejects_brand_ads_and_non_english():
+    from backend.scraper import _is_relevant_social_buyer_text
+
+    assert _is_relevant_social_buyer_text("Suggest some good protein sources for a vegetarian who started gym?")
+    assert _is_relevant_social_buyer_text("Anyone with a home gym have an adjustable bench that they recommend?")
+    assert not _is_relevant_social_buyer_text("Anytime Fitness India. 151,597 followers · 51 talking about this")
+    assert not _is_relevant_social_buyer_text("2026 WHEY PROTEIN PRICE INDEX INDIA Best price in India")
+    assert not _is_relevant_social_buyer_text("Guys, recommend whey protein yang enak dan ga bikin mual")
+
+
 
 

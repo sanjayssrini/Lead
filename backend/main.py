@@ -53,7 +53,7 @@ from backend.schemas import (
     ScrapeRunOut,
     SettingsPayload,
 )
-from backend.scraper import ingest_candidates, run_live_scrape
+from backend.scraper import ingest_candidates, run_live_scrape_async
 from backend.seed import DEFAULT_SETTINGS, ensure_defaults, load_sample_leads
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -390,6 +390,9 @@ def _perform_inbox_reset(db: Session, mode: str) -> dict[str, Any]:
         cursors = db.get(AppSetting, "reddit_cursors")
         if cursors is not None:
             db.delete(cursors)
+        offsets = db.get(AppSetting, "search_page_offsets")
+        if offsets is not None:
+            db.delete(offsets)
         cleared_dedupe = True
 
     db.commit()
@@ -595,10 +598,10 @@ def download_ics(event_id: int, db: Session = Depends(get_db)):
 
 
 @app.post("/api/scrape/run")
-def trigger_scrape(payload: ScrapeRequest, db: Session = Depends(get_db)):
+async def trigger_scrape(payload: ScrapeRequest, db: Session = Depends(get_db)):
     settings = _get_settings_dict(db)
     keywords = payload.keywords or settings.get("target_keywords", DEFAULT_SETTINGS["target_keywords"])
-    run, inserted = run_live_scrape(
+    run, inserted = await run_live_scrape_async(
         db=db,
         platforms=payload.platforms,
         keywords=keywords,

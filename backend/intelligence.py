@@ -38,6 +38,15 @@ HIGH_INTENT_PHRASES = [
     ("₹", 16),
     ("under 2", 14),
     ("under 1", 14),
+    ("should i", 22),
+    ("can i", 16),
+    ("i need", 20),
+    ("i'm looking", 24),
+    ("im looking", 24),
+    ("any good", 20),
+    ("confused between", 22),
+    ("which is better", 22),
+    ("please suggest", 22),
 ]
 
 FITNESS_SIGNALS = [
@@ -101,24 +110,46 @@ COMPETITOR_BRANDS = [
 ]
 
 SPAM_PENALTIES = [
-    ("use my code", 40),
-    ("link in bio", 30),
-    ("dm me for coaching", 38),
-    ("shop now", 30),
-    ("free giveaway", 35),
-    ("crypto", 55),
-    ("onlyfans", 65),
-    ("discount code", 30),
-    ("affiliate", 25),
+    ("use my code", 45),
+    ("link in bio", 35),
+    ("dm me for coaching", 45),
+    ("comment \"coach\"", 45),
+    ("comment coach", 40),
+    ("shop now", 35),
+    ("free giveaway", 40),
+    ("crypto", 60),
+    ("onlyfans", 70),
+    ("discount code", 35),
+    ("affiliate", 35),
+    ("followers ·", 45),
+    ("followers,", 40),
+    ("talking about this", 45),
+    ("price index", 40),
+    ("best price in india", 40),
+    ("top 5 ", 35),
+    ("top 7 ", 35),
+    ("top 10 ", 35),
+    ("brands compared", 35),
+    ("join wtf", 40),
+    ("is now live", 35),
+    ("our wide selection", 40),
+    ("sebi", 55),
+    ("research analyst", 55),
+    ("stock", 35),
 ]
 
 RECIPE_OR_MEME_PENALTIES = [
-    ("recipe", 22),
+    ("recipe", 24),
     ("thai red curry", 26),
     ("cook ", 16),
     ("ingredients:", 22),
     ("meme", 25),
     ("shitpost", 30),
+    ("import", 24),
+    ("quick-commerce", 28),
+    ("share of", 22),
+    ("80-90%", 25),
+    ("dairy superpower", 28),
 ]
 
 
@@ -288,6 +319,18 @@ def analyze_lead(
         if noise_phrase in text_lower and buying_signal_hits == 0:
             score -= penalty
 
+    # Reject non-English / Indonesian / CJK snippets when targeting English/Indian market
+    if re.search(r"[\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]", post_text):
+        score -= 60
+    indo_tokens = (" yang ", " enak ", " bikin ", " itu ", " bgt ", " dong ", " dengan ", " untuk ")
+    if sum(1 for tok in indo_tokens if tok in f" {text_lower} ") >= 2:
+        score -= 55
+
+    # Penalize declarative advice-givers who aren't asking to buy anything
+    advisor_phrases = ("you should", "try using", "go for ", "i recommend ", "i use ", "take 5g", "clinical takeaway", "do each move")
+    if any(ap in text_lower for ap in advisor_phrases) and "?" not in post_text and buying_signal_hits == 0:
+        score -= 26
+
     has_fitness_context = any(
         w in text_lower
         for w in (
@@ -317,6 +360,12 @@ def analyze_lead(
             "recovery",
             "shoes",
             "protein",
+            "supplement",
+            "supplements",
+            "bulking",
+            "cutting",
+            "fat burn",
+            "nutrition",
         )
     )
     if not has_fitness_context:
@@ -347,30 +396,30 @@ def analyze_lead(
     else:
         buyer_stage = "Early Signal"
 
-    top_pain = ", ".join(pain_points[:3]) if pain_points else "fitness product discovery"
+    top_pain = ", ".join(pain_points[:2]) if pain_points else "fitness products"
     extras = []
     if competitors:
-        extras.append(f"mentions {', '.join(competitors[:2])}")
+        extras.append(f"already knows {', '.join(competitors[:2])}")
     if budget:
         extras.append(f"budget {budget}")
-    extra_clause = f" ({'; '.join(extras)})" if extras else ""
+    extra_clause = f" ({' · '.join(extras)})" if extras else ""
 
     if is_spam:
-        summary = "Heads-up: looks promotional or affiliate-heavy. Skip unless you recognize them."
+        summary = "Heads-up: looks like an ad or promo account—probably best to skip."
     elif intent_score >= 75:
         summary = (
-            f"{buyer_stage} ({intent_score}/100){extra_clause}. Asking around {top_pain}; "
-            f"strong fit for {recommended_product} ({pitch})."
+            f"Great fit{extra_clause}! Actively asking about {top_pain} — "
+            f"your {recommended_product} matches what they want."
         )
     elif intent_score >= 50:
         summary = (
-            f"{buyer_stage} ({intent_score}/100){extra_clause} talking about {top_pain}. "
-            f"Open with curiosity before pitching {recommended_product}."
+            f"Good fit{extra_clause} — talking about {top_pain}. "
+            f"Start friendly before mentioning {recommended_product}."
         )
     else:
         summary = (
-            f"{buyer_stage} ({intent_score}/100) around {top_pain}. "
-            f"Worth a casual check-in if your inbox queue is clear."
+            f"Worth a look — mentioned {top_pain}. "
+            f"A quick, helpful hello is enough here."
         )
 
     dm = draft_dm_message(
@@ -545,6 +594,15 @@ def answer_assistant_query(
         if ext:
             return {"reply": ext[0], "engine": ext[1], "suggested_dm": None, "actions": []}
 
+    if any(k in q for k in ("help", "how do i", "how does", "what do i do", "start", "guide")):
+        reply = (
+            "Super simple 3-step routine:\n\n"
+            "1. Click **Find 10 New People** at the top—I'll scan Reddit, Instagram, X, Threads & Facebook and bring back fresh buyers.\n"
+            "2. Click **Copy Message & Open Chat** on any card—it copies the message and opens their DM directly.\n"
+            "3. When they reply, click **Book a Call**, **Bought Product!**, or **Skip**. That's it!"
+        )
+        return {"reply": reply, "engine": "local-scout", "suggested_dm": None, "actions": [{"type": "run_scrape", "label": "Find 10 New People", "payload": {}}]}
+
     # Check if user asked to add a subreddit directly in chat: e.g. "add r/bangalore" or "add subreddit yoga"
     sub_match = re.search(r"(?:add|track|watch|include)\s+(?:subreddit\s+)?r?/([A-Za-z0-9_]{2,30})", message, re.I)
     if sub_match and "subreddit" in q or (sub_match and "r/" in q):
@@ -555,6 +613,37 @@ def answer_assistant_query(
             "suggested_dm": None,
             "actions": [
                 {"type": "add_subreddit", "label": f"+ Add r/{sub_name} & Scout", "payload": {"subreddit": sub_name}}
+            ],
+        }
+
+    # Inline custom tweak to DM (e.g. "mention free shipping", "add sample pack", "make it warmer")
+    if selected and any(k in q for k in ("mention", "include", "shorter", "warmer", "casual", "less salesy")):
+        base_dm = selected.drafted_dm or ""
+        if "shorter" in q or "short" in q:
+            first = _extract_first_name(selected.display_name, selected.username)
+            suggested_dm = (
+                f"Hey {first}! Saw your post—have you tried {selected.recommended_product}? "
+                f"Happy to share the details if you're still looking!"
+            )
+        elif "mention" in q or "include" in q:
+            extra_note = re.sub(r"^.*?(?:mention|include)\s+", "", message, flags=re.I).strip(" .!\"'")
+            suggested_dm = f"{base_dm.rstrip()} Also happy to share {extra_note} if that helps!"
+        else:
+            first = _extract_first_name(selected.display_name, selected.username)
+            suggested_dm = (
+                f"Hi {first} :) Saw what you posted earlier and just wanted to say hello—zero pitch, "
+                f"just happy to share what worked for our customers using {selected.recommended_product} if you want!"
+            )
+        return {
+            "reply": f"Updated the message for **@{selected.username}**:\n\n> {suggested_dm}\n\nTap below to put it on their card!",
+            "engine": "local-scout",
+            "suggested_dm": suggested_dm,
+            "actions": [
+                {
+                    "type": "apply_dm",
+                    "label": "Use This Message",
+                    "payload": {"customer_id": selected.id, "drafted_dm": suggested_dm, "tone": tone},
+                }
             ],
         }
 
@@ -651,10 +740,10 @@ def answer_assistant_query(
         leads = snap["top_leads"]
         if not leads:
             return {
-                "reply": "Nothing in the inbox yet for a briefing. Hit **Find 10 Leads** to sweep Reddit, X, Bluesky, and Mastodon.",
+                "reply": "Nothing in the inbox yet for a briefing. Hit **Find 10 New People** to sweep Reddit, Instagram, X, Threads, and Facebook.",
                 "engine": "local-scout",
                 "suggested_dm": None,
-                "actions": [{"type": "run_scrape", "label": "Find 10 Leads", "payload": {}}],
+                "actions": [{"type": "run_scrape", "label": "Find 10 New People", "payload": {}}],
             }
         goal_counts: dict[str, int] = {}
         prod_counts: dict[str, int] = {}
@@ -739,9 +828,9 @@ def answer_assistant_query(
     leads = snap["top_leads"]
     if not leads:
         reply = (
-            "Inbox is quiet right now. Hit **Find 10 Leads** to sweep Reddit (your custom subreddits + all of Reddit), X, Bluesky, and Mastodon—or paste any Instagram/TikTok post into Quick Capture."
+            "Your list is empty right now. Click **Find 10 New People** to scan Reddit, Instagram, X, Threads, and Facebook—or tap **+ Add Someone** to paste any customer you spotted."
         )
-        actions.append({"type": "run_scrape", "label": "Find 10 Leads", "payload": {}})
+        actions.append({"type": "run_scrape", "label": "Find 10 New People", "payload": {}})
         return {"reply": reply, "engine": "local-scout", "suggested_dm": None, "actions": actions}
 
     lines = ["Here's who I'd DM first—ranked by real buying intent, zero fluff:"]

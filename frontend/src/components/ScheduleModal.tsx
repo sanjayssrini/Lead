@@ -16,13 +16,21 @@ interface ScheduleModalProps {
   onMarkSynced: (eventId: number) => Promise<void>;
 }
 
-function defaultTomorrowLocal(): string {
-  const d = new Date(Date.now() + 24 * 3600 * 1000);
-  d.setHours(10, 0, 0, 0);
+function formatLocalInput(d: Date): string {
   const pad = (n: number) => String(n).padStart(2, "0");
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(
     d.getHours()
   )}:${pad(d.getMinutes())}`;
+}
+
+function quickSlotLocal(daysOffset: number, hour: number): string {
+  const d = new Date(Date.now() + daysOffset * 24 * 3600 * 1000);
+  d.setHours(hour, 0, 0, 0);
+  return formatLocalInput(d);
+}
+
+function defaultTomorrowLocal(): string {
+  return quickSlotLocal(1, 11);
 }
 
 export const ScheduleModal: React.FC<ScheduleModalProps> = ({
@@ -35,7 +43,7 @@ export const ScheduleModal: React.FC<ScheduleModalProps> = ({
   const [dateTime, setDateTime] = useState(defaultTomorrowLocal());
   const [duration, setDuration] = useState(30);
   const [title, setTitle] = useState(
-    `Fitness Product Call — @${customer.username} (${customer.recommended_product})`
+    `Call with ${customer.display_name || customer.username} (${customer.recommended_product})`
   );
   const [meetingLink, setMeetingLink] = useState(
     customer.call_meeting_link || defaultMeetingLink || ""
@@ -74,11 +82,11 @@ export const ScheduleModal: React.FC<ScheduleModalProps> = ({
           }}
         >
           <div>
-            <h2 style={{ fontFamily: "var(--font-serif)", margin: 0, fontSize: 20 }}>
-              Schedule Discovery Call
+            <h2 style={{ fontFamily: "var(--font-serif)", margin: 0, fontSize: 21 }}>
+              Book a Call
             </h2>
-            <div style={{ fontSize: 12.5, color: "var(--ink-secondary)" }}>
-              @{customer.username} on {customer.platform} · Status will update to Call Scheduled
+            <div style={{ fontSize: 13, color: "var(--ink-secondary)" }}>
+              With {customer.display_name || customer.username} (@{customer.username})
             </div>
           </div>
           <button className="btn btn-sm" onClick={onClose} aria-label="Close">
@@ -88,18 +96,31 @@ export const ScheduleModal: React.FC<ScheduleModalProps> = ({
 
         {!createdEvent ? (
           <form onSubmit={handleSave} style={{ display: "flex", flexDirection: "column", gap: 13 }}>
+            <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+              <span style={{ fontSize: 12.5, fontWeight: 600, color: "var(--ink-secondary)" }}>
+                Quick Pick a Time:
+              </span>
+              <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                <button type="button" className="pill-btn" onClick={() => setDateTime(quickSlotLocal(1, 11))}>
+                  Tomorrow 11:00 AM
+                </button>
+                <button type="button" className="pill-btn" onClick={() => setDateTime(quickSlotLocal(1, 16))}>
+                  Tomorrow 4:00 PM
+                </button>
+                <button type="button" className="pill-btn" onClick={() => setDateTime(quickSlotLocal(2, 11))}>
+                  In 2 Days 11:00 AM
+                </button>
+              </div>
+            </div>
+
             <div className="field">
-              <label>Call Title</label>
-              <input
-                required
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-              />
+              <label>What is the call about?</label>
+              <input required value={title} onChange={(e) => setTitle(e.target.value)} />
             </div>
 
             <div className="form-grid">
               <div className="field">
-                <label>Date &amp; Time</label>
+                <label>Pick Day &amp; Time</label>
                 <input
                   type="datetime-local"
                   required
@@ -109,7 +130,7 @@ export const ScheduleModal: React.FC<ScheduleModalProps> = ({
               </div>
 
               <div className="field">
-                <label>Duration</label>
+                <label>How long?</label>
                 <select
                   value={duration}
                   onChange={(e) => setDuration(Number(e.target.value))}
@@ -117,27 +138,27 @@ export const ScheduleModal: React.FC<ScheduleModalProps> = ({
                   <option value={15}>15 minutes</option>
                   <option value={30}>30 minutes</option>
                   <option value={45}>45 minutes</option>
-                  <option value={60}>60 minutes</option>
+                  <option value={60}>1 hour</option>
                 </select>
               </div>
             </div>
 
             <div className="field">
-              <label>Meeting Link / Phone</label>
+              <label>Video Link or Phone Number</label>
               <input
                 value={meetingLink}
                 onChange={(e) => setMeetingLink(e.target.value)}
-                placeholder="https://meet.google.com/... or phone number"
+                placeholder="Paste Google Meet / Zoom link or phone number"
               />
             </div>
 
             <div className="field">
-              <label>Call Prep Notes</label>
+              <label>Notes for yourself (Optional)</label>
               <textarea
-                rows={3}
+                rows={2}
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
-                placeholder="Goals, budget, product objections to address..."
+                placeholder="What product they want, flavor preference, etc."
               />
             </div>
 
@@ -147,7 +168,7 @@ export const ScheduleModal: React.FC<ScheduleModalProps> = ({
               </button>
               <button type="submit" className="btn btn-primary" disabled={saving}>
                 <CalendarCheck size={15} />
-                {saving ? "Saving..." : "Save Call & Ready Calendar Export"}
+                {saving ? "Saving..." : "Save Call"}
               </button>
             </div>
           </form>
@@ -156,16 +177,16 @@ export const ScheduleModal: React.FC<ScheduleModalProps> = ({
             <div
               style={{
                 padding: 14,
-                borderRadius: 10,
+                borderRadius: 12,
                 background: "var(--status-success-bg)",
                 color: "var(--status-success)",
                 fontWeight: 600,
               }}
             >
-              Call saved to StrideDesk Calendar! Add it directly to your external calendar below:
+              Booked! Tap a button below to save it onto your personal calendar too:
             </div>
 
-            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+            <div style={{ display: "flex", flexDirection: "column", gap: 9 }}>
               <a
                 className="btn btn-primary"
                 href={createdEvent.google_calendar_url}
@@ -179,6 +200,16 @@ export const ScheduleModal: React.FC<ScheduleModalProps> = ({
 
               <a
                 className="btn"
+                href={createdEvent.ics_download_url}
+                download
+                onClick={() => onMarkSynced(createdEvent.id)}
+              >
+                <Download size={14} />
+                Add to Apple / Phone Calendar (.ics)
+              </a>
+
+              <a
+                className="btn"
                 href={createdEvent.outlook_calendar_url}
                 target="_blank"
                 rel="noreferrer"
@@ -186,16 +217,6 @@ export const ScheduleModal: React.FC<ScheduleModalProps> = ({
               >
                 <ExternalLink size={14} />
                 Add to Outlook Calendar
-              </a>
-
-              <a
-                className="btn"
-                href={createdEvent.ics_download_url}
-                download
-                onClick={() => onMarkSynced(createdEvent.id)}
-              >
-                <Download size={14} />
-                Download .ICS Invite (Apple / Desktop)
               </a>
             </div>
 

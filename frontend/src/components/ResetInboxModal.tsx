@@ -28,8 +28,8 @@ export const ResetInboxModal: React.FC<ResetInboxModalProps> = ({
     <div className="modal-backdrop" onClick={onClose}>
       <div className="modal-card" onClick={(e) => e.stopPropagation()}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
-          <h2 style={{ fontFamily: "var(--font-serif)", margin: 0, fontSize: 20 }}>
-            Clear or Reset Scout Inbox
+          <h2 style={{ fontFamily: "var(--font-serif)", margin: 0, fontSize: 21 }}>
+            Clear Today&apos;s List?
           </h2>
           <button className="btn btn-sm" onClick={onClose}>
             <X size={14} />
@@ -37,22 +37,22 @@ export const ResetInboxModal: React.FC<ResetInboxModalProps> = ({
         </div>
 
         <p style={{ color: "var(--ink-secondary)", marginTop: 0, fontSize: 13.5 }}>
-          You currently have <strong>{inboxCount}</strong> uncontacted leads in Scout Inbox. Your Pipeline customers (DM Sent, Call Booked, Won, Passed) are always kept safe.
+          You have <strong>{inboxCount}</strong> people waiting to be messaged. Don&apos;t worry—anyone you already messaged, booked, or sold to stays safely saved in <strong>Saved People</strong>.
         </p>
 
         <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
           <button
             type="button"
             className="btn"
-            style={{ justifyContent: "flex-start", padding: "12px 14px", textAlign: "left" }}
+            style={{ justifyContent: "flex-start", padding: "13px 15px", textAlign: "left", borderRadius: 12 }}
             disabled={busy}
             onClick={() => run("clear_inbox")}
           >
-            <Trash2 size={16} color="var(--accent)" />
+            <Trash2 size={17} color="var(--accent)" />
             <div>
-              <div style={{ fontWeight: 700 }}>Clear Inbox Cards Only</div>
+              <div style={{ fontWeight: 700 }}>Clear list &amp; find brand new people next time</div>
               <div style={{ fontSize: 12, color: "var(--ink-secondary)", fontWeight: 400 }}>
-                Deletes current Fresh Leads in Inbox, while keeping them locked in Dedupe Ledger so they won&apos;t be scraped again.
+                Removes these {inboxCount} cards and remembers them so they never show up again.
               </div>
             </div>
           </button>
@@ -62,20 +62,21 @@ export const ResetInboxModal: React.FC<ResetInboxModalProps> = ({
             className="btn"
             style={{
               justifyContent: "flex-start",
-              padding: "12px 14px",
+              padding: "13px 15px",
               textAlign: "left",
+              borderRadius: 12,
               borderColor: "#E4B4B4",
             }}
             disabled={busy}
             onClick={() => run("full_reset")}
           >
-            <RotateCcw size={16} color="#9B2C2C" />
+            <RotateCcw size={17} color="#9B2C2C" />
             <div>
               <div style={{ fontWeight: 700, color: "#9B2C2C" }}>
-                Full Reset (Clear Inbox + Reset Dedupe &amp; Cursors)
+                Start completely fresh (allow seeing these posts again)
               </div>
               <div style={{ fontSize: 12, color: "var(--ink-secondary)", fontWeight: 400 }}>
-                Deletes Inbox cards AND resets unused dedupe history &amp; pagination so Scout starts fresh (active Pipeline customers stay protected).
+                Clears these {inboxCount} cards and resets your search memory for a fresh start.
               </div>
             </div>
           </button>

@@ -5,8 +5,8 @@ StrideDesk is a local-first web workspace built for a fitness product marketer t
 ## Key Features
 
 - **Multi-Platform Scout + Universal Capture**:
-  - **Live public discovery** out of the box across **Bluesky**, **Mastodon**, and **Lemmy**, plus optional API connectors for **Reddit OAuth**, **X (Twitter) API v2**, and **Apify** (Instagram / TikTok / Facebook).
-  - **Quick Capture & 1-Click Chrome Bookmarklet** for grabbing leads directly while browsing **Instagram, TikTok, X, Facebook, LinkedIn, Threads, or Reddit**.
+  - Focuses on **Reddit** (custom subreddits + Reddit-wide posts & comments), **Instagram**, **X (Twitter)**, and **Facebook**—with zero-config public discovery plus optional API connectors (**Reddit OAuth**, **X API v2**, and **Apify**).
+  - **+ Add Someone** and **1-Click Chrome Button** for grabbing leads directly while browsing **Instagram, Facebook, X, or Reddit**.
 - **Permanent Post & User Deduplication (`seen_posts` + `seen_users`)**:
   - Backed by SQLite `UNIQUE` constraints. Even if a customer card is rejected or deleted, that post and user remain permanently locked in the Dedupe Ledger and will never be scraped again.
 - **1-Click DM Launcher + Editable Openers**:
