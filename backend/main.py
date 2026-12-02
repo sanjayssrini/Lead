@@ -23,7 +23,7 @@ from backend.calendar_utils import (
     build_ics_content,
     build_outlook_calendar_url,
 )
-from backend.database import get_db, init_db
+from backend.database import ensure_ready, get_db, init_db
 from backend.intelligence import answer_assistant_query, draft_dm_message
 from backend.models import (
     ActivityLog,
@@ -62,11 +62,7 @@ FRONTEND_DIST = BASE_DIR / "frontend" / "dist"
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    init_db()
-    from backend.database import SessionLocal
-
-    with SessionLocal() as db:
-        ensure_defaults(db)
+    ensure_ready()
     yield
 
 
@@ -939,6 +935,11 @@ if FRONTEND_DIST.exists() and (FRONTEND_DIST / "assets").exists():
 def serve_spa(full_path: str):
     if full_path.startswith("api/"):
         raise HTTPException(status_code=404, detail="API route not found")
+    if full_path and FRONTEND_DIST.exists():
+        dist_root = FRONTEND_DIST.resolve()
+        candidate = (dist_root / full_path).resolve()
+        if dist_root in candidate.parents and candidate.is_file():
+            return FileResponse(candidate)
     index_file = FRONTEND_DIST / "index.html"
     if index_file.exists():
         return FileResponse(index_file)

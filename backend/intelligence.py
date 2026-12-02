@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from typing import Any, Optional
 
 import httpx
-from sqlalchemy import func, select
+from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session
 
 from backend.models import CalendarEvent, Customer, Product, ScrapeRun
@@ -468,7 +468,7 @@ def _build_db_context_snapshot(db: Session, customer_id: Optional[int]) -> dict[
         select(
             Customer.platform,
             func.count(Customer.id),
-            func.sum(func.iif(Customer.status == "success", 1, 0)),
+            func.sum(case((Customer.status == "success", 1), else_=0)),
         ).group_by(Customer.platform)
     ).all()
     products = db.scalars(select(Product).where(Product.active.is_(True))).all()

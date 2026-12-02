@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 import json
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from backend.models import AppSetting, Product
@@ -153,26 +154,35 @@ def ensure_defaults(db: Session) -> dict:
     """Seed editable default products and settings once without overwriting user edits."""
     existing_products = db.scalars(select(Product).limit(1)).first()
     if existing_products is None:
-        for prod in DEFAULT_PRODUCTS:
-            db.add(
-                Product(
-                    name=prod["name"],
-                    category=prod["category"],
-                    price=prod["price"],
-                    pitch=prod["pitch"],
-                    keywords_json=json.dumps(prod["keywords"]),
-                    product_url=prod["product_url"],
-                    active=True,
+        try:
+            for prod in DEFAULT_PRODUCTS:
+                db.add(
+                    Product(
+                        name=prod["name"],
+                        category=prod["category"],
+                        price=prod["price"],
+                        pitch=prod["pitch"],
+                        keywords_json=json.dumps(prod["keywords"]),
+                        product_url=prod["product_url"],
+                        active=True,
+                    )
                 )
-            )
-        db.commit()
+            db.commit()
+        except IntegrityError:
+            db.rollback()
 
     setting_row = db.get(AppSetting, "app_config")
     if setting_row is None:
         setting_row = AppSetting(key="app_config", value_json=json.dumps(DEFAULT_SETTINGS))
-        db.add(setting_row)
-        db.commit()
-        return dict(DEFAULT_SETTINGS)
+        try:
+            db.add(setting_row)
+            db.commit()
+            return dict(DEFAULT_SETTINGS)
+        except IntegrityError:
+            db.rollback()
+            setting_row = db.get(AppSetting, "app_config")
+            if setting_row is None:
+                return dict(DEFAULT_SETTINGS)
 
     try:
         loaded = json.loads(setting_row.value_json)

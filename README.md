@@ -40,3 +40,9 @@ StrideDesk is a local-first web workspace built for a fitness product marketer t
 ```bash
 python -m pytest tests/
 ```
+
+## Deploying to Vercel
+
+1. Vercel uses [pyproject.toml](pyproject.toml) (`[tool.vercel] entrypoint = "backend.main:app"`) and [scripts/build_frontend.py](scripts/build_frontend.py) to install Python dependencies, build the Vite/React frontend into `frontend/dist`, and serve both the API and SPA from FastAPI.
+2. Push your changes to GitHub (`main`), then redeploy in Vercel.
+3. **Recommended for permanent storage:** In Vercel Project Settings → **Environment Variables** (or **Storage** → Postgres / Neon), set `DATABASE_URL` to your PostgreSQL connection string (`postgres://...` or `postgresql://...`). If `DATABASE_URL` is unset, StrideDesk falls back cleanly to ephemeral `/tmp/stridedesk.db` storage on Vercel (which resets between cold starts).

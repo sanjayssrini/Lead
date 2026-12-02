@@ -1,0 +1,20 @@
+[project]
+name = "stridedesk"
+version = "1.0.0"
+description = "StrideDesk - Social Fitness Lead Scout, CRM, Calendar & Virtual Assistant"
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi>=0.115.0",
+    "uvicorn>=0.30.0",
+    "SQLAlchemy>=2.0.30",
+    "pydantic>=2.7.0",
+    "httpx>=0.27.0",
+    "beautifulsoup4>=4.12.0",
+    "psycopg[binary]>=3.1.0",
+]
+
+[tool.vercel]
+entrypoint = "backend.main:app"
+
+[tool.vercel.scripts]
+build = "python scripts/build_frontend.py"

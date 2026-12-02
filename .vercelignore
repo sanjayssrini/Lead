@@ -1,0 +1,12 @@
+.venv/
+venv/
+data/
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+.env
+.env.*
+frontend/node_modules/
+start.bat
+start-mac.command
