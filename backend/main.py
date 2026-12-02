@@ -1063,10 +1063,19 @@ def serve_spa(full_path: str):
         dist_root = FRONTEND_DIST.resolve()
         candidate = (dist_root / full_path).resolve()
         if dist_root in candidate.parents and candidate.is_file():
-            return FileResponse(candidate)
+            cache_header = (
+                "public, max-age=31536000, immutable"
+                if full_path.startswith("assets/")
+                else "public, max-age=300"
+            )
+            return FileResponse(candidate, headers={"Cache-Control": cache_header})
+    if full_path.startswith("assets/") or Path(full_path).suffix in {
+        ".js", ".mjs", ".css", ".map", ".svg", ".png", ".jpg", ".ico", ".woff2"
+    }:
+        raise HTTPException(status_code=404, detail="Static asset not found")
     index_file = FRONTEND_DIST / "index.html"
     if index_file.exists():
-        return FileResponse(index_file)
+        return FileResponse(index_file, headers={"Cache-Control": "no-store, max-age=0"})
     return {
         "message": "StrideDesk API is running. Build frontend with `npm run build` in frontend/ or run Vite dev server."
     }

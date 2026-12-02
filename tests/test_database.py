@@ -142,3 +142,7 @@ def test_health_and_dashboard_expose_storage_metadata(client):
     dash = client.get("/api/dashboard")
     assert dash.status_code == 200
     assert "storage_mode" in dash.json()
+
+    # Missing static assets must 404 instead of serving index.html (prevents MIME blank screens)
+    missing_js = client.get("/assets/nonexistent-hash.js")
+    assert missing_js.status_code == 404

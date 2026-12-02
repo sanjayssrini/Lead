@@ -86,7 +86,9 @@ export function App() {
   const [toast, setToast] = useState<string | null>(null);
 
   useEffect(() => {
-    return subscribeToAuth((user) => {
+    const timer = setTimeout(() => setAuthReady(true), 4000);
+    const unsub = subscribeToAuth((user) => {
+      clearTimeout(timer);
       setFirebaseUser(user);
       setAuthReady(true);
       if (!user) {
@@ -96,6 +98,10 @@ export function App() {
         setSettings(null);
       }
     });
+    return () => {
+      clearTimeout(timer);
+      unsub();
+    };
   }, []);
 
   const showToast = useCallback((msg: string) => {
