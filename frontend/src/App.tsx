@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import {
   Check,
   HelpCircle,
@@ -11,17 +11,8 @@ import {
   Square,
 } from "lucide-react";
 import { api } from "./api";
-import {
-  buildMergedDashboard,
-  clearInboxFromStore,
-  customerIdentityKey,
-  filterCustomersForView,
-  loadKnownExternalKeys,
-  mergeCustomersIntoStore,
-  mergeEventsIntoStore,
-  removeCustomerFromStore,
-} from "./storage";
 import { AssistantPanel } from "./components/AssistantPanel";
+import { AuthGate } from "./components/AuthGate";
 import { CalendarView } from "./components/CalendarView";
 import { FocusCard } from "./components/FocusCard";
 import { LeadCard } from "./components/LeadCard";
@@ -33,6 +24,7 @@ import { SearchProgressCard } from "./components/SearchProgressCard";
 import { SettingsHub } from "./components/SettingsHub";
 import { TopNav, type NavView } from "./components/TopNav";
 import { TutorialModal } from "./components/TutorialModal";
+import { signOutUser, subscribeToAuth, type FirebaseClientUser } from "./firebase";
 import type {
   AssistantAction,
   CalendarEvent,
@@ -60,7 +52,14 @@ const TOPIC_PRESETS = [
   { label: "Indian Fitness", keywords: ["whey protein", "creatine", "home gym", "fitness"], subs: ["Fitness_India", "indianfitness", "TwoXIndia"] },
 ];
 
+function identityKey(c: Customer): string {
+  return `${c.platform}:${c.username_norm || c.username.toLowerCase()}`;
+}
+
 export function App() {
+  const [firebaseUser, setFirebaseUser] = useState<FirebaseClientUser | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+
   const [activeView, setActiveView] = useState<NavView>("inbox");
   const [dashboard, setDashboard] = useState<DashboardSummary | null>(null);
   const [customers, setCustomers] = useState<Customer[]>([]);
@@ -85,7 +84,19 @@ export function App() {
 
   const [scouting, setScouting] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
-  const ephemeralRef = useRef(false);
+
+  useEffect(() => {
+    return subscribeToAuth((user) => {
+      setFirebaseUser(user);
+      setAuthReady(true);
+      if (!user) {
+        setDashboard(null);
+        setCustomers([]);
+        setCalendarEvents([]);
+        setSettings(null);
+      }
+    });
+  }, []);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -98,107 +109,53 @@ export function App() {
   };
 
   const syncCustomerLocally = useCallback((updated: Customer) => {
-    const key = customerIdentityKey(updated);
-    if (ephemeralRef.current) {
-      mergeCustomersIntoStore([updated], { preferIncoming: true });
-    }
-    setCustomers((prev) => prev.map((x) => (customerIdentityKey(x) === key ? updated : x)));
-    setDrawerCustomer((curr) => (curr && customerIdentityKey(curr) === key ? updated : curr));
-    setSelectedCustomer((curr) => (curr && customerIdentityKey(curr) === key ? updated : curr));
+    setCustomers((prev) => prev.map((x) => (x.id === updated.id ? updated : x)));
+    setDrawerCustomer((curr) => (curr?.id === updated.id ? updated : curr));
+    setSelectedCustomer((curr) => (curr?.id === updated.id ? updated : curr));
   }, []);
 
-  const runWithRestore = useCallback(
-    async <T,>(c: Customer, fn: (target: Customer) => Promise<T>): Promise<T> => {
-      try {
-        return await fn(c);
-      } catch (err) {
-        const msg = String(err || "");
-        if (!msg.includes("404") && !msg.includes("Customer not found")) {
-          throw err;
-        }
-        const restored = await api.restoreCustomer(c);
-        syncCustomerLocally(restored);
-        return await fn(restored);
-      }
-    },
-    [syncCustomerLocally]
-  );
+  const refreshAll = useCallback(async () => {
+    if (!firebaseUser) return;
+    const statusParam =
+      activeView === "inbox"
+        ? "new"
+        : activeView === "pipeline"
+        ? pipelineStatusFilter
+        : "all";
 
-  const refreshAll = useCallback(
-    async (justInserted?: Customer[]) => {
-      const statusParam =
-        activeView === "inbox"
-          ? "new"
-          : activeView === "pipeline"
-          ? pipelineStatusFilter
-          : "all";
-
-      const [dash, list, events, cfg] = await Promise.all([
-        api.getDashboard(),
-        api.listCustomers({
-          status: statusParam,
-          search: activeView === "pipeline" ? searchQuery : "",
-        }),
-        api.listCalendarEvents(),
-        api.getSettings(),
-      ]);
-
-      const isEphemeral = dash.storage_mode === "ephemeral";
-      ephemeralRef.current = isEphemeral;
-
-      if (isEphemeral) {
-        const allServerList =
-          statusParam === "all" && (!searchQuery || activeView !== "pipeline")
-            ? list
-            : await api.listCustomers({ status: "all" }).catch(() => list);
-        if (justInserted && justInserted.length > 0) {
-          mergeCustomersIntoStore(justInserted, { preferIncoming: true });
-        }
-        const mergedAll = mergeCustomersIntoStore(allServerList.length > 0 ? allServerList : list, {
-          preferIncoming: false,
-        });
-        const mergedEvents = mergeEventsIntoStore(events);
-        const visible = filterCustomersForView(
-          mergedAll,
-          statusParam,
-          activeView === "pipeline" ? searchQuery : ""
-        );
-        setCustomers(visible);
-        setCalendarEvents(mergedEvents);
-        setDashboard(buildMergedDashboard(dash, mergedAll, mergedEvents));
-        setSettings(cfg);
-        if (visible.length > 0 && focusIndex >= visible.length) {
-          setFocusIndex(visible.length - 1);
-        }
-      } else {
-        setDashboard(dash);
-        setCustomers(list);
-        setCalendarEvents(events);
-        setSettings(cfg);
-        if (list.length > 0 && focusIndex >= list.length) {
-          setFocusIndex(list.length - 1);
-        }
-      }
-    },
-    [activeView, pipelineStatusFilter, searchQuery, focusIndex]
-  );
+    const [dash, list, events, cfg] = await Promise.all([
+      api.getDashboard(),
+      api.listCustomers({
+        status: statusParam,
+        search: activeView === "pipeline" ? searchQuery : "",
+      }),
+      api.listCalendarEvents(),
+      api.getSettings(),
+    ]);
+    setDashboard(dash);
+    setCustomers(list);
+    setCalendarEvents(events);
+    setSettings(cfg);
+    if (list.length > 0 && focusIndex >= list.length) {
+      setFocusIndex(list.length - 1);
+    }
+  }, [firebaseUser, activeView, pipelineStatusFilter, searchQuery, focusIndex]);
 
   useEffect(() => {
-    refreshAll();
-  }, [refreshAll]);
+    if (authReady && firebaseUser) {
+      refreshAll();
+    }
+  }, [authReady, firebaseUser, refreshAll]);
 
   const handleOpenDm = async (c: Customer, draftText: string) => {
     try {
-      let target = c;
       if (draftText !== c.drafted_dm) {
-        target = await runWithRestore(c, (t) => api.updateCustomer(t.id, { drafted_dm: draftText }));
-        syncCustomerLocally(target);
+        await api.updateCustomer(c.id, { drafted_dm: draftText });
       }
       if (navigator.clipboard && draftText) {
         await navigator.clipboard.writeText(draftText).catch(() => {});
       }
-      const res = await runWithRestore(target, (t) => api.recordDmOpened(t.id, true));
-      syncCustomerLocally(res.customer);
+      const res = await api.recordDmOpened(c.id, true);
       if (res.dm_url) {
         window.open(res.dm_url, "_blank", "noopener,noreferrer");
       }
@@ -210,7 +167,7 @@ export function App() {
   };
 
   const handleUpdateStatus = async (c: Customer, status: CustomerStatus) => {
-    const updated = await runWithRestore(c, (t) => api.updateCustomer(t.id, { status }));
+    const updated = await api.updateCustomer(c.id, { status });
     syncCustomerLocally(updated);
     const label =
       status === "success"
@@ -223,26 +180,15 @@ export function App() {
   };
 
   const handleDeleteCard = async (c: Customer) => {
-    try {
-      await api.deleteCustomer(c.id);
-    } catch (err) {
-      const msg = String(err || "");
-      if (!ephemeralRef.current || (!msg.includes("404") && !msg.includes("Customer not found"))) {
-        throw err;
-      }
-    }
-    if (ephemeralRef.current) {
-      removeCustomerFromStore(c);
-    }
-    const key = customerIdentityKey(c);
-    if (drawerCustomer && customerIdentityKey(drawerCustomer) === key) setDrawerCustomer(null);
-    if (selectedCustomer && customerIdentityKey(selectedCustomer) === key) setSelectedCustomer(null);
+    await api.deleteCustomer(c.id);
+    if (drawerCustomer?.id === c.id) setDrawerCustomer(null);
+    if (selectedCustomer?.id === c.id) setSelectedCustomer(null);
     showToast(`Removed @${c.username}.`);
     await refreshAll();
   };
 
   const handleRegenerateDm = async (c: Customer, tone: DmTone) => {
-    const updated = await runWithRestore(c, (t) => api.regenerateDm(t.id, tone));
+    const updated = await api.regenerateDm(c.id, tone);
     syncCustomerLocally(updated);
   };
 
@@ -294,18 +240,17 @@ export function App() {
         reddit_search_all: settings?.reddit_search_all ?? true,
         limit_per_platform: 10,
         min_intent_score: 25,
-        known_external_keys: ephemeralRef.current ? loadKnownExternalKeys() : undefined,
       });
       const newlyInserted = res.inserted_customers || [];
       if (newlyInserted.length > 0) {
-        const seen = new Set(newlyInserted.map(customerIdentityKey));
+        const seen = new Set(newlyInserted.map(identityKey));
         setCustomers((prev) => [
           ...newlyInserted,
-          ...prev.filter((x) => !seen.has(customerIdentityKey(x))),
+          ...prev.filter((x) => !seen.has(identityKey(x))),
         ]);
       }
       setFocusIndex(0);
-      await refreshAll(newlyInserted);
+      await refreshAll();
       if (res.run.inserted_new > 0) {
         showToast(`Found ${res.run.inserted_new} new people ready for you!`);
       } else {
@@ -325,16 +270,8 @@ export function App() {
     setActiveView("inbox");
     try {
       const res = await api.loadSampleLeads();
-      const newlyInserted = res.inserted_customers || [];
-      if (newlyInserted.length > 0) {
-        const seen = new Set(newlyInserted.map(customerIdentityKey));
-        setCustomers((prev) => [
-          ...newlyInserted,
-          ...prev.filter((x) => !seen.has(customerIdentityKey(x))),
-        ]);
-      }
       setFocusIndex(0);
-      await refreshAll(newlyInserted);
+      await refreshAll();
       showToast(`Added ${res.run.inserted_new} example cards so you can try it out!`);
     } finally {
       setScouting(false);
@@ -342,19 +279,14 @@ export function App() {
   };
 
   const handleResetInbox = async (mode: "clear_inbox" | "full_reset") => {
-    const prevCount = counts.new || 0;
     const res = await api.resetInbox(mode);
-    if (ephemeralRef.current) {
-      clearInboxFromStore(mode === "full_reset");
-    }
-    const clearedTotal = Math.max(res.deleted_inbox_count, ephemeralRef.current ? prevCount : 0);
     setSelectedCustomer(null);
     setFocusIndex(0);
     await refreshAll();
     showToast(
       mode === "full_reset"
-        ? `Started fresh! Cleared ${clearedTotal} cards.`
-        : `Cleared ${clearedTotal} cards from today's list.`
+        ? `Started fresh! Cleared ${res.deleted_inbox_count} cards.`
+        : `Cleared ${res.deleted_inbox_count} cards from today's list.`
     );
   };
 
@@ -375,14 +307,10 @@ export function App() {
       setAssistantOpen(false);
     } else if (act.type === "apply_dm" && act.payload.customer_id) {
       const id = Number(act.payload.customer_id);
-      const patch = {
+      const updated = await api.updateCustomer(id, {
         drafted_dm: String(act.payload.drafted_dm || ""),
         dm_tone: (act.payload.tone as DmTone) || "friendly",
-      };
-      const existingTarget = customers.find((x) => x.id === id);
-      const updated = existingTarget
-        ? await runWithRestore(existingTarget, (t) => api.updateCustomer(t.id, patch))
-        : await api.updateCustomer(id, patch);
+      });
       syncCustomerLocally(updated);
       await refreshAll();
       showToast("Updated message!");
@@ -400,6 +328,27 @@ export function App() {
       }
     }
   };
+
+  if (!authReady) {
+    return (
+      <div
+        style={{
+          minHeight: "100vh",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          color: "var(--ink-secondary)",
+          fontWeight: 600,
+        }}
+      >
+        Loading StrideDesk...
+      </div>
+    );
+  }
+
+  if (!firebaseUser) {
+    return <AuthGate />;
+  }
 
   const toggleTopic = (label: string) => {
     setSelectedTopics((prev) =>
@@ -427,8 +376,10 @@ export function App() {
         onSelectView={setActiveView}
         dashboard={dashboard}
         brandName={settings?.brand_name || "Fitness Marketing"}
+        userEmail={firebaseUser.email || firebaseUser.displayName || ""}
         onOpenAssistant={() => setAssistantOpen(true)}
         onOpenTutorial={() => setTutorialOpen(true)}
+        onSignOut={() => signOutUser()}
       />
 
       <main className="page-container">
@@ -622,16 +573,12 @@ export function App() {
                 onOpenSchedule={setScheduleCustomer}
                 onOpenDetail={setDrawerCustomer}
                 onSaveDraft={async (cust, text) => {
-                  const updated = await runWithRestore(cust, (t) =>
-                    api.updateCustomer(t.id, { drafted_dm: text })
-                  );
+                  const updated = await api.updateCustomer(cust.id, { drafted_dm: text });
                   syncCustomerLocally(updated);
                   showToast("Message saved.");
                 }}
                 onSaveNote={async (cust, noteText) => {
-                  const updated = await runWithRestore(cust, (t) =>
-                    api.updateCustomer(t.id, { notes: noteText })
-                  );
+                  const updated = await api.updateCustomer(cust.id, { notes: noteText });
                   syncCustomerLocally(updated);
                 }}
                 onRegenerateDm={handleRegenerateDm}
@@ -640,7 +587,7 @@ export function App() {
               <div className="cards-grid">
                 {customers.map((c) => (
                   <LeadCard
-                    key={customerIdentityKey(c)}
+                    key={c.id}
                     customer={c}
                     currencySymbol={curr}
                     isSelected={selectedCustomer?.id === c.id}
@@ -651,16 +598,12 @@ export function App() {
                     onOpenSchedule={setScheduleCustomer}
                     onDelete={handleDeleteCard}
                     onSaveDraft={async (cust, text) => {
-                      const updated = await runWithRestore(cust, (t) =>
-                        api.updateCustomer(t.id, { drafted_dm: text })
-                      );
+                      const updated = await api.updateCustomer(cust.id, { drafted_dm: text });
                       syncCustomerLocally(updated);
                       showToast("Message saved.");
                     }}
                     onSaveNote={async (cust, noteText) => {
-                      const updated = await runWithRestore(cust, (t) =>
-                        api.updateCustomer(t.id, { notes: noteText })
-                      );
+                      const updated = await api.updateCustomer(cust.id, { notes: noteText });
                       syncCustomerLocally(updated);
                     }}
                     onRegenerateDm={handleRegenerateDm}
@@ -731,7 +674,7 @@ export function App() {
               <div className="cards-grid">
                 {visiblePipelineCustomers.map((c) => (
                   <LeadCard
-                    key={customerIdentityKey(c)}
+                    key={c.id}
                     customer={c}
                     currencySymbol={curr}
                     isSelected={selectedCustomer?.id === c.id}
@@ -742,16 +685,12 @@ export function App() {
                     onOpenSchedule={setScheduleCustomer}
                     onDelete={handleDeleteCard}
                     onSaveDraft={async (cust, text) => {
-                      const updated = await runWithRestore(cust, (t) =>
-                        api.updateCustomer(t.id, { drafted_dm: text })
-                      );
+                      const updated = await api.updateCustomer(cust.id, { drafted_dm: text });
                       syncCustomerLocally(updated);
                       showToast("Message saved.");
                     }}
                     onSaveNote={async (cust, noteText) => {
-                      const updated = await runWithRestore(cust, (t) =>
-                        api.updateCustomer(t.id, { notes: noteText })
-                      );
+                      const updated = await api.updateCustomer(cust.id, { notes: noteText });
                       syncCustomerLocally(updated);
                     }}
                     onRegenerateDm={handleRegenerateDm}
@@ -773,12 +712,7 @@ export function App() {
             <CalendarView
               events={calendarEvents}
               onMarkSynced={async (id) => {
-                try {
-                  const ev = await api.markCalendarSynced(id);
-                  if (ephemeralRef.current) mergeEventsIntoStore([ev]);
-                } catch {
-                  // Ignore cold container calendar sync miss cleanly
-                }
+                await api.markCalendarSynced(id);
                 await refreshAll();
                 showToast("Saved to your calendar!");
               }}
@@ -821,7 +755,7 @@ export function App() {
         customer={drawerCustomer}
         onClose={() => setDrawerCustomer(null)}
         onSave={async (cust, patch) => {
-          const updated = await runWithRestore(cust, (t) => api.updateCustomer(t.id, patch));
+          const updated = await api.updateCustomer(cust.id, patch);
           syncCustomerLocally(updated);
           showToast(`Saved ${updated.display_name || updated.username}!`);
           await refreshAll();
@@ -837,31 +771,13 @@ export function App() {
           defaultMeetingLink={settings?.default_meeting_link || ""}
           onClose={() => setScheduleCustomer(null)}
           onSubmit={async (payload) => {
-            const ev = await runWithRestore(scheduleCustomer, (t) =>
-              api.scheduleCall(t.id, payload)
-            );
-            if (ephemeralRef.current) {
-              mergeEventsIntoStore([ev]);
-              syncCustomerLocally({
-                ...scheduleCustomer,
-                status: "call_scheduled",
-                call_scheduled_at: ev.start_at,
-                call_title: ev.title,
-                call_meeting_link: ev.meeting_link,
-                calendar_added: ev.calendar_synced,
-              });
-            }
+            const ev = await api.scheduleCall(scheduleCustomer.id, payload);
             await refreshAll();
             showToast(`Call booked with ${scheduleCustomer.display_name || scheduleCustomer.username}!`);
             return ev;
           }}
           onMarkSynced={async (eventId) => {
-            try {
-              const ev = await api.markCalendarSynced(eventId);
-              if (ephemeralRef.current) mergeEventsIntoStore([ev]);
-            } catch {
-              // Ignore cold-container calendar miss cleanly
-            }
+            await api.markCalendarSynced(eventId);
             await refreshAll();
           }}
         />
@@ -870,16 +786,9 @@ export function App() {
       {quickAddOpen && (
         <QuickAddModal
           onClose={() => setQuickAddOpen(false)}
-          onAdded={async (msg, inserted) => {
+          onAdded={async (msg) => {
             showToast(msg);
-            if (inserted && inserted.length > 0) {
-              const seen = new Set(inserted.map(customerIdentityKey));
-              setCustomers((prev) => [
-                ...inserted,
-                ...prev.filter((x) => !seen.has(customerIdentityKey(x))),
-              ]);
-            }
-            await refreshAll(inserted);
+            await refreshAll();
           }}
         />
       )}

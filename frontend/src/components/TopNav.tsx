@@ -1,5 +1,5 @@
 import React from "react";
-import { Calendar, HelpCircle, MessageCircleHeart, Settings, Sparkles, Users } from "lucide-react";
+import { Calendar, HelpCircle, LogOut, MessageCircleHeart, Settings, Sparkles, Users } from "lucide-react";
 import type { DashboardSummary } from "../types";
 
 export type NavView = "inbox" | "pipeline" | "calendar" | "settings";
@@ -9,8 +9,10 @@ interface TopNavProps {
   onSelectView: (v: NavView) => void;
   dashboard: DashboardSummary | null;
   brandName: string;
+  userEmail?: string;
   onOpenAssistant: () => void;
   onOpenTutorial: () => void;
+  onSignOut?: () => void;
 }
 
 export const TopNav: React.FC<TopNavProps> = ({
@@ -18,8 +20,10 @@ export const TopNav: React.FC<TopNavProps> = ({
   onSelectView,
   dashboard,
   brandName,
+  userEmail,
   onOpenAssistant,
   onOpenTutorial,
+  onSignOut,
 }) => {
   const counts = dashboard?.counts_by_status || {};
   const newCount = counts.new || 0;
@@ -93,6 +97,18 @@ export const TopNav: React.FC<TopNavProps> = ({
           <MessageCircleHeart size={14} />
           Ask Assistant
         </button>
+
+        {onSignOut && (
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={onSignOut}
+            title={userEmail ? `Signed in as ${userEmail}` : "Sign out"}
+          >
+            <LogOut size={13} />
+            Sign Out
+          </button>
+        )}
       </div>
     </header>
   );

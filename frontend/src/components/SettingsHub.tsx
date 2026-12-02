@@ -422,28 +422,35 @@ export const SettingsHub: React.FC<SettingsHubProps> = ({
               <p style={{ margin: 0, fontSize: 13.5, color: "var(--ink-secondary)" }}>
                 Download all your saved customers into an Excel-ready spreadsheet anytime.
               </p>
-              {dashboard?.storage_mode && (
+              {dashboard?.database_backend && (
                 <div
                   style={{
                     marginTop: 6,
                     fontSize: 12,
                     fontWeight: 600,
-                    color:
-                      dashboard.storage_mode === "ephemeral"
-                        ? "var(--status-pending)"
-                        : "var(--status-success)",
+                    color: "var(--status-success)",
                   }}
                 >
-                  {dashboard.storage_mode === "ephemeral"
-                    ? "Cloud Preview Storage: saved in this browser + temp server. Add Postgres (DATABASE_URL) in Vercel for shared multi-device sync."
-                    : `Connected Storage: ${dashboard.database_backend === "postgres" ? "Cloud PostgreSQL" : "Local SQLite Database"
-                    }`}
+                  {dashboard.database_backend === "firestore"
+                    ? "Cloud Synced: Firebase Auth + Cloud Firestore"
+                    : "Connected Storage: Local SQLite Database"}
                 </div>
               )}
             </div>
-            <a className="btn btn-primary" href="/api/export/csv" download>
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={async () => {
+                try {
+                  await api.downloadCsv();
+                  onNotify("Downloaded Excel CSV!");
+                } catch (err) {
+                  onNotify(`Export error: ${String(err)}`);
+                }
+              }}
+            >
               <Download size={15} /> Download Excel Spreadsheet
-            </a>
+            </button>
           </div>
 
           <div className="form-grid">

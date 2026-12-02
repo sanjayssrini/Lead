@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any, Optional
 from urllib.parse import quote
 
-from fastapi import Depends, FastAPI, HTTPException, Query, Response
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
@@ -23,7 +23,15 @@ from backend.calendar_utils import (
     build_ics_content,
     build_outlook_calendar_url,
 )
-from backend.database import ensure_ready, get_db, get_database_backend, get_storage_mode, init_db
+from backend.database import (
+    ensure_ready,
+    get_db,
+    get_database_backend,
+    get_storage_mode,
+    init_db,
+    is_vercel_runtime,
+)
+from backend.firebase_store import get_firebase_project_id
 from backend.intelligence import answer_assistant_query, draft_dm_message
 from backend.models import (
     ActivityLog,
@@ -69,7 +77,8 @@ FRONTEND_DIST = BASE_DIR / "frontend" / "dist"
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    ensure_ready()
+    if not is_vercel_runtime():
+        ensure_ready()
     yield
 
 
@@ -206,19 +215,20 @@ def _get_settings_dict(db: Session) -> dict[str, Any]:
 
 
 @app.get("/api/health")
-def health_check(db: Session = Depends(get_db)):
+def health_check(request: Request):
+    has_auth = bool(request.headers.get("authorization"))
     return {
         "status": "ok",
-        "storage_mode": get_storage_mode(),
-        "database_backend": get_database_backend(),
-        "customers": db.scalar(select(func.count(Customer.id))) or 0,
-        "seen_posts": db.scalar(select(func.count(SeenPost.id))) or 0,
-        "seen_users": db.scalar(select(func.count(SeenUser.id))) or 0,
+        "auth_provider": "firebase",
+        "firebase_project_id": get_firebase_project_id(),
+        "storage_mode": get_storage_mode(authenticated_firebase=has_auth),
+        "database_backend": get_database_backend(authenticated_firebase=has_auth),
     }
 
 
 @app.get("/api/dashboard")
-def get_dashboard(db: Session = Depends(get_db)):
+def get_dashboard(request: Request, db: Session = Depends(get_db)):
+    has_auth = bool(request.headers.get("authorization"))
     status_rows = db.execute(
         select(Customer.status, func.count(Customer.id)).group_by(Customer.status)
     ).all()
@@ -250,14 +260,13 @@ def get_dashboard(db: Session = Depends(get_db)):
         "seen_users_count": db.scalar(select(func.count(SeenUser.id))) or 0,
         "upcoming_calls_count": upcoming_calls,
         "last_run": _serialize_run(last_run) if last_run else None,
-        "storage_mode": get_storage_mode(),
-        "database_backend": get_database_backend(),
+        "storage_mode": get_storage_mode(authenticated_firebase=has_auth),
+        "database_backend": get_database_backend(authenticated_firebase=has_auth),
     }
 
 
-@app.post("/api/customers/restore", response_model=CustomerOut)
-def restore_customer(payload: CustomerRestoreIn, db: Session = Depends(get_db)):
-    """Ensure a cached customer record exists in this container DB (used in Vercel ephemeral mode)."""
+def _upsert_restored_customer(db: Session, payload: CustomerRestoreIn) -> Customer:
+    """Idempotently ensure a customer snapshot exists in the active container DB."""
     plat = normalize_platform(payload.platform)
     uname = payload.username.strip().lstrip("@")
     unorm = normalize_username(uname)
@@ -268,7 +277,7 @@ def restore_customer(payload: CustomerRestoreIn, db: Session = Depends(get_db)):
         .limit(1)
     )
     if existing is not None:
-        return _serialize_customer(existing)
+        return existing
 
     cust = Customer(
         platform=plat,
@@ -328,10 +337,16 @@ def restore_customer(payload: CustomerRestoreIn, db: Session = Depends(get_db)):
 
     db.commit()
     db.refresh(cust)
-    reloaded = db.scalar(
+    return db.scalar(
         select(Customer).options(selectinload(Customer.activities)).where(Customer.id == cust.id)
-    )
-    return _serialize_customer(reloaded or cust)
+    ) or cust
+
+
+@app.post("/api/customers/restore", response_model=CustomerOut)
+def restore_customer(payload: CustomerRestoreIn, db: Session = Depends(get_db)):
+    """Ensure a cached customer record exists in this container DB (used in Vercel ephemeral mode)."""
+    cust = _upsert_restored_customer(db, payload)
+    return _serialize_customer(cust)
 
 
 @app.get("/api/customers", response_model=list[CustomerOut])
@@ -820,11 +835,29 @@ def get_dedupe_ledger(search: str = "", db: Session = Depends(get_db)):
 
 @app.post("/api/assistant/query", response_model=AssistantResponseOut)
 def query_assistant(payload: AssistantQueryIn, db: Session = Depends(get_db)):
+    if payload.client_customers:
+        for item in payload.client_customers[:25]:
+            _upsert_restored_customer(db, item)
+
+    resolved_customer_id = payload.customer_id
+    if payload.selected_customer_key and ":" in payload.selected_customer_key:
+        plat, unorm = payload.selected_customer_key.split(":", 1)
+        matched = db.scalar(
+            select(Customer)
+            .where(
+                (Customer.platform == normalize_platform(plat))
+                & (Customer.username_norm == normalize_username(unorm))
+            )
+            .limit(1)
+        )
+        if matched is not None:
+            resolved_customer_id = matched.id
+
     settings = _get_settings_dict(db)
     res = answer_assistant_query(
         db=db,
         message=payload.message,
-        customer_id=payload.customer_id,
+        customer_id=resolved_customer_id,
         tone=payload.tone,
         settings=settings,
         history=[h.model_dump() for h in payload.history],

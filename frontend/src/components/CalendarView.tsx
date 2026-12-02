@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from "react";
 import { CheckCircle2, ChevronLeft, ChevronRight, Download, ExternalLink } from "lucide-react";
+import { api } from "../api";
 import type { CalendarEvent } from "../types";
 import { PlatformBadge } from "./PlatformBadge";
 
@@ -221,15 +222,17 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                         >
                           Outlook
                         </a>
-                        <a
+                        <button
+                          type="button"
                           className="btn btn-sm"
-                          href={ev.ics_download_url}
-                          download
-                          onClick={() => onMarkSynced(ev.id)}
+                          onClick={async () => {
+                            await api.downloadIcs(ev.id);
+                            onMarkSynced(ev.id);
+                          }}
                         >
                           <Download size={12} />
                           .ICS
-                        </a>
+                        </button>
                         {ev.calendar_synced && (
                           <span
                             style={{

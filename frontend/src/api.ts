@@ -1,3 +1,4 @@
+import { getFirebaseIdToken } from "./firebase";
 import type {
   AssistantAction,
   CalendarEvent,
@@ -11,16 +12,54 @@ import type {
   SettingsConfig,
 } from "./types";
 
-async function req<T>(url: string, options?: RequestInit): Promise<T> {
-  const res = await fetch(url, {
-    headers: { "Content-Type": "application/json", ...(options?.headers || {}) },
-    ...options,
+async function authorizedFetch(url: string, options?: RequestInit): Promise<Response> {
+  const token = await getFirebaseIdToken();
+  const buildHeaders = (tok: string | null) => ({
+    "Content-Type": "application/json",
+    ...(tok ? { Authorization: `Bearer ${tok}` } : {}),
+    ...(options?.headers || {}),
   });
+
+  let res = await fetch(url, {
+    ...options,
+    headers: buildHeaders(token),
+  });
+
+  if (res.status === 401 && token) {
+    const fresh = await getFirebaseIdToken(true).catch(() => null);
+    if (fresh) {
+      res = await fetch(url, {
+        ...options,
+        headers: buildHeaders(fresh),
+      });
+    }
+  }
+  return res;
+}
+
+async function req<T>(url: string, options?: RequestInit): Promise<T> {
+  const res = await authorizedFetch(url, options);
   if (!res.ok) {
     const msg = await res.text();
     throw new Error(msg || `Request failed (${res.status})`);
   }
   return res.json();
+}
+
+async function triggerBlobDownload(url: string, filename: string): Promise<void> {
+  const res = await authorizedFetch(url);
+  if (!res.ok) {
+    throw new Error(`Download failed (${res.status})`);
+  }
+  const blob = await res.blob();
+  const objUrl = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = objUrl;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(objUrl), 1000);
 }
 
 export const api = {
@@ -98,6 +137,9 @@ export const api = {
     req<CalendarEvent>(`/api/calendar/events/${eventId}/mark-synced`, {
       method: "PATCH",
     }),
+  downloadIcs: (eventId: number) =>
+    triggerBlobDownload(`/api/calendar/events/${eventId}/ics`, `stridedesk-call-${eventId}.ics`),
+  downloadCsv: () => triggerBlobDownload("/api/export/csv", "stridedesk-customers.csv"),
   runScrape: (payload: {
     platforms: string[];
     keywords?: string[];
@@ -105,44 +147,10 @@ export const api = {
     reddit_search_all?: boolean;
     limit_per_platform?: number;
     min_intent_score?: number;
-    known_external_keys?: string[];
   }) =>
     req<{ run: ScrapeRun; inserted_customers: Customer[] }>("/api/scrape/run", {
       method: "POST",
       body: JSON.stringify(payload),
-    }),
-  restoreCustomer: (c: Customer) =>
-    req<Customer>("/api/customers/restore", {
-      method: "POST",
-      body: JSON.stringify({
-        platform: c.platform,
-        username: c.username,
-        display_name: c.display_name,
-        avatar_url: c.avatar_url,
-        profile_url: c.profile_url,
-        dm_url: c.dm_url,
-        external_post_id: c.external_post_id,
-        post_url: c.post_url,
-        post_text: c.post_text,
-        post_created_at: c.post_created_at,
-        matched_keywords: c.matched_keywords,
-        source_mode: c.source_mode,
-        intent_score: c.intent_score,
-        fitness_goal: c.fitness_goal,
-        recommended_product: c.recommended_product,
-        pain_points: c.pain_points,
-        assistant_summary: c.assistant_summary,
-        drafted_dm: c.drafted_dm,
-        dm_tone: c.dm_tone,
-        status: c.status,
-        email: c.email,
-        phone: c.phone,
-        deal_value: c.deal_value,
-        tags: c.tags,
-        notes: c.notes,
-        dm_sent_count: c.dm_sent_count,
-        last_dm_at: c.last_dm_at,
-      }),
     }),
   loadSampleLeads: () =>
     req<{ run: ScrapeRun; inserted_customers: Customer[] }>("/api/scrape/sample", {

@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import { CalendarCheck, Download, ExternalLink, X } from "lucide-react";
+import { api } from "../api";
 import type { CalendarEvent, Customer } from "../types";
 
 interface ScheduleModalProps {
@@ -198,15 +199,17 @@ export const ScheduleModal: React.FC<ScheduleModalProps> = ({
                 Add to Google Calendar
               </a>
 
-              <a
+              <button
+                type="button"
                 className="btn"
-                href={createdEvent.ics_download_url}
-                download
-                onClick={() => onMarkSynced(createdEvent.id)}
+                onClick={async () => {
+                  await api.downloadIcs(createdEvent.id);
+                  onMarkSynced(createdEvent.id);
+                }}
               >
                 <Download size={14} />
                 Add to Apple / Phone Calendar (.ics)
-              </a>
+              </button>
 
               <a
                 className="btn"

@@ -200,8 +200,10 @@ class AssistantMessageTurn(BaseModel):
 class AssistantQueryIn(BaseModel):
     message: str = Field(..., min_length=1)
     customer_id: Optional[int] = None
+    selected_customer_key: Optional[str] = None
     tone: DmTone = "friendly"
     history: list[AssistantMessageTurn] = Field(default_factory=list)
+    client_customers: list[CustomerRestoreIn] = Field(default_factory=list)
 
 
 class AssistantAction(BaseModel):

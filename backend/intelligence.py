@@ -667,15 +667,18 @@ def answer_assistant_query(
         )
         return {"reply": reply, "engine": "local-scout", "suggested_dm": None, "actions": []}
 
-    # Rewrite / draft DM / follow-up
-    if any(k in q for k in ("rewrite", "draft", "dm", "message", "opener", "follow up", "followup", "reply")):
+    # Rewrite / draft DM / follow-up (skip if user asked who to contact first)
+    is_who_first = ("who" in q and ("first" in q or "priorit" in q or "best" in q))
+    if not is_who_first and any(
+        k in q for k in ("rewrite", "draft", "dm", "message", "opener", "follow up", "followup", "reply")
+    ):
         target = selected or (snap["top_leads"][0] if snap["top_leads"] else None)
         if not target:
             return {
-                "reply": "Your inbox is empty right now, so there's nobody to message yet. Hit **Find 10 Leads** and I'll sweep fresh prospects for you.",
+                "reply": "Your inbox is empty right now, so there's nobody to message yet. Hit **Find 10 New People** and I'll sweep fresh prospects for you.",
                 "engine": "local-scout",
                 "suggested_dm": None,
-                "actions": [{"type": "run_scrape", "label": "Find 10 Leads now", "payload": {}}],
+                "actions": [{"type": "run_scrape", "label": "Find 10 New People", "payload": {}}],
             }
 
         chosen_tone = "punchy" if "punch" in q or "short" in q else ("coach" if "coach" in q else tone)
@@ -786,8 +789,8 @@ def answer_assistant_query(
             if last
             else "No Scout sweep has run yet."
         )
-        reply = f"{note}\n\nReady to grab the next **10 fresh fitness leads**?"
-        actions.append({"type": "run_scrape", "label": "Find 10 Leads now", "payload": {}})
+        reply = f"{note}\n\nReady to grab the next **10 fresh fitness customers**?"
+        actions.append({"type": "run_scrape", "label": "Find 10 New People", "payload": {}})
         return {"reply": reply, "engine": "local-scout", "suggested_dm": None, "actions": actions}
 
     if any(k in q for k in ("stat", "pipeline", "platform", "convert", "revenue", "summary", "how are")):
@@ -808,8 +811,8 @@ def answer_assistant_query(
         )
         return {"reply": reply, "engine": "local-scout", "suggested_dm": None, "actions": []}
 
-    # Default smart brief
-    if selected:
+    # Default smart brief (rank top leads cleanly when user asks who to message first)
+    if selected and not is_who_first:
         reply = (
             f"Looking at **@{selected.username}** (`{selected.platform}` · Intent `{selected.intent_score}/100`):\n\n"
             f"• **Read**: {selected.assistant_summary}\n"

@@ -113,11 +113,12 @@ def _is_relevant_social_buyer_text(text: str) -> bool:
         return False
     reject_phrases = (
         "followers ·", "followers,", "talking about this", "price index", "best price in india",
-        "top 5 ", "top 7 ", "top 10 ", "brands compared", "shop now", "comment coach",
-        "comment \"coach\"", "is now live", "program is now live", "quick-commerce",
-        "80-90%", "dairy superpower", "our wide selection", "discover conversations",
-        "sebi", "research analyst", "stock", "nifty", "shareholder",
-        "our supplements", "your fitness goals,",
+        "top 5 ", "top 7 ", "top 10 ", "brands compared", "shop now", "order now",
+        "dm to order", "link in bio", "use code", "discount code", "free shipping",
+        "% off", "hidden gem", "comment coach", "comment \"coach\"", "is now live",
+        "program is now live", "quick-commerce", "80-90%", "dairy superpower",
+        "our wide selection", "discover conversations", "sebi", "research analyst",
+        "stock", "nifty", "shareholder", "our supplements", "your fitness goals,",
     )
     if any(rp in low for rp in reject_phrases):
         return False
@@ -456,44 +457,44 @@ async def _web_search_algos(
     }
 
     async with sem:
-        for attempt in range(2):
-            try:
-                params: dict[str, Any] = {"p": query}
-                if offset_start > 1:
-                    params["b"] = str(offset_start)
-                r = await client.get(
-                    "https://search.yahoo.com/search",
-                    params=params,
-                    headers=headers,
-                    follow_redirects=True,
-                )
-                if r.status_code == 200 and len(r.text) > 5000:
-                    soup = BeautifulSoup(r.text, "html.parser")
-                    results: list[tuple[str, str, str]] = []
-                    for comp in soup.select("div.algo"):
-                        a = comp.select_one("a")
-                        sn = comp.select_one("div.compText, p")
-                        if not a:
-                            continue
-                        href = a.get("href") or ""
-                        m_ru = re.search(r"/RU=([^/]+)/", href)
-                        real = unquote(m_ru.group(1)) if m_ru else href
-                        title = a.get_text(" ", strip=True)
-                        snippet = sn.get_text(" ", strip=True) if sn else ""
-                        results.append((real, title, snippet))
-                    if results:
-                        await asyncio.sleep(0.15)
-                        return results
-            except Exception:
-                pass
-            await asyncio.sleep(0.25)
+        try:
+            params: dict[str, Any] = {"p": query}
+            if offset_start > 1:
+                params["b"] = str(offset_start)
+            r = await client.get(
+                "https://search.yahoo.com/search",
+                params=params,
+                headers=headers,
+                follow_redirects=True,
+                timeout=5.0,
+            )
+            if r.status_code == 200 and len(r.text) > 5000:
+                soup = BeautifulSoup(r.text, "html.parser")
+                results: list[tuple[str, str, str]] = []
+                for comp in soup.select("div.algo"):
+                    a = comp.select_one("a")
+                    sn = comp.select_one("div.compText, p")
+                    if not a:
+                        continue
+                    href = a.get("href") or ""
+                    m_ru = re.search(r"/RU=([^/]+)/", href)
+                    real = unquote(m_ru.group(1)) if m_ru else href
+                    title = a.get_text(" ", strip=True)
+                    snippet = sn.get_text(" ", strip=True) if sn else ""
+                    results.append((real, title, snippet))
+                if results:
+                    await asyncio.sleep(0.1)
+                    return results
+        except Exception:
+            pass
 
-        # Fallback: DuckDuckGo HTML if Yahoo failed on both attempts
+        # Fallback: DuckDuckGo HTML if Yahoo failed or returned empty
         try:
             rd = await client.post(
                 "https://html.duckduckgo.com/html/",
                 data={"q": query},
                 headers=headers,
+                timeout=5.0,
             )
             if rd.status_code == 200:
                 dsoup = BeautifulSoup(rd.text, "html.parser")
@@ -581,10 +582,11 @@ async def _scrape_reddit_async(
             subs.append(cleaned)
 
     fitness_filter = (
-        "fitness", "protein", "whey", "creatine", "gym", "workout", "weight",
-        "dumbbell", "dumbbells", "kettlebell", "bands", "preworkout", "pre-workout",
-        "running", "fat loss", "calorie", "diet", "supplement", "sore", "recovery",
-        "yoga", "pilates", "cardio", "muscle", "strength", "shoes",
+        "whey", "protein", "creatine", "preworkout", "pre-workout",
+        "dumbbell", "dumbbells", "kettlebell", "resistance band", "resistance bands",
+        "home gym", "gym membership", "treadmill", "fat loss", "weight loss",
+        "muscle gain", "muscle recovery", "supplement", "supplements",
+        "yoga", "pilates", "fitness",
     )
     intent_words = ("?", "recommend", "looking for", "which", "suggest", "worth", "anyone tried", "best ")
 
@@ -592,7 +594,7 @@ async def _scrape_reddit_async(
     seen_ids: set[str] = set()
 
     try:
-        async with httpx.AsyncClient(timeout=12, headers={"User-Agent": "StrideDesk-Scout/2.0"}) as client:
+        async with httpx.AsyncClient(timeout=6.5, headers={"User-Agent": "StrideDesk-Scout/2.0"}) as client:
             if client_id and client_secret:
                 oauth_headers = {"User-Agent": "python:stridedesk:v2.0 (by /u/stridedesk_app)"}
                 query = " OR ".join(keywords[:4]) if keywords else "protein OR workout OR creatine"
@@ -645,9 +647,9 @@ async def _scrape_reddit_async(
             search_subs = list(subs)
             if search_all:
                 broad_subs = (
-                    ["indiasocial", "AskIndia", "bangalore", "mumbai", "delhi", "WeightLossAdvice", "running"]
+                    ["xxfitness", "WeightLossAdvice", "nutrition", "running", "gainit", "bodyweightfitness", "workout", "yoga"]
                     if is_india
-                    else ["WeightLossAdvice", "nutrition", "running", "gainit", "bodyweightfitness"]
+                    else ["xxfitness", "WeightLossAdvice", "nutrition", "running", "gainit", "bodyweightfitness", "workout"]
                 )
                 extra_discovered = await _discover_subreddits_async(client, keywords, search_subs)
                 for extra in [*extra_discovered, *broad_subs]:
@@ -993,6 +995,9 @@ async def _scrape_instagram_async(
 
             if not handle or post_id in seen_ids:
                 continue
+            store_tokens = ("sups", "supplement", "nutrition", "store", "shop", "mart", "pharma", "official", "deals", "talks", "clinic")
+            if any(tok in handle.lower() for tok in store_tokens):
+                continue
             seen_ids.add(post_id)
             display = handle if not handle.startswith("post_") else "Instagram User"
             items.append(
@@ -1061,8 +1066,9 @@ async def _scrape_threads_async(
 
     terms = _clean_keyword_terms(keywords)
     queries = [
-        f"site:threads.com recommend {terms[0]}",
-        f"site:threads.com looking for workout",
+        f"(site:threads.net OR site:threads.com) recommend {terms[0]}",
+        f"(site:threads.net OR site:threads.com) looking for protein",
+        f"(site:threads.net OR site:threads.com) home workout suggest",
     ]
     items = []
     seen_ids: set[str] = set()
@@ -1246,10 +1252,12 @@ async def run_live_scrape_async(
     async def _bounded(plat_name: str, coro):
         try:
             return await asyncio.wait_for(coro, timeout=8.5)
-        except asyncio.TimeoutError:
+        except (TimeoutError, asyncio.CancelledError):
             return [], f"{plat_name.title()} timed out cleanly."
+        except Exception as exc:
+            return [], f"{plat_name.title()} notice: {exc}"
 
-    async with httpx.AsyncClient(timeout=8) as shared_client:
+    async with httpx.AsyncClient(timeout=6.5) as shared_client:
         tasks = []
         for plat in norm_platforms:
             offset = int(search_offsets.get(plat, 1) or 1)
@@ -1349,7 +1357,7 @@ async def run_live_scrape_async(
     effective_min = max(35, min_intent_score)
 
     for res in results:
-        if isinstance(res, Exception):
+        if isinstance(res, BaseException):
             notes.append(f"Connector warning: {res}")
             continue
         rows, msg = res

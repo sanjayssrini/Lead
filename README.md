@@ -41,8 +41,11 @@ StrideDesk is a local-first web workspace built for a fitness product marketer t
 python -m pytest tests/
 ```
 
-## Deploying to Vercel
+## Deploying to Vercel + Firebase
 
 1. Vercel uses [pyproject.toml](pyproject.toml) (`[tool.vercel] entrypoint = "backend.main:app"`) and [scripts/build_frontend.py](scripts/build_frontend.py) to install Python dependencies, build the Vite/React frontend into `frontend/dist`, and serve both the API and SPA from FastAPI.
-2. Push your changes to GitHub (`main`), then redeploy in Vercel.
-3. **Recommended for permanent storage:** In Vercel Project Settings → **Environment Variables** (or **Storage** → Postgres / Neon), set `DATABASE_URL` to your PostgreSQL connection string (`postgres://...` or `postgresql://...`). If `DATABASE_URL` is unset, StrideDesk falls back cleanly to ephemeral `/tmp/stridedesk.db` storage on Vercel (which resets between cold starts).
+2. **Firebase Auth + Cloud Firestore** (`stridedesk-leads-2026`):
+   - Users sign in via **Google Sign-In** or **Email / Password** (`frontend/src/firebase.ts` + `frontend/src/components/AuthGate.tsx`).
+   - All leads, notes, DM history, dedupe ledger (`seen_posts` / `seen_users`), products, settings, and scheduled calls sync directly to Cloud Firestore under `users/{uid}/` (enforced by [firestore.rules](firestore.rules)).
+   - For **Google Sign-In** on your Vercel URL (`lead-bay-kappa.vercel.app`), add `lead-bay-kappa.vercel.app` once under **Firebase Console → Authentication → Settings → Authorized domains** (Email/Password login works immediately on any domain).
+3. Local offline execution (`start.bat` / `start-mac.command`) continues to support local SQLite fallback when unauthenticated (`data/stridedesk.db`), or syncs directly to Cloud Firestore once signed in.
