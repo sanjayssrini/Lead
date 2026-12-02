@@ -68,3 +68,67 @@ def test_context_snapshot_portable_case_aggregation(client):
     assert res.status_code == 200
     body = res.json()
     assert "reply" in body
+
+
+def test_storage_mode_restore_and_known_keys_dedupe(client):
+    health = client.get("/api/health")
+    assert health.status_code == 200
+    assert health.json()["storage_mode"] in ("persistent", "ephemeral")
+    assert health.json()["database_backend"] in ("sqlite", "postgres")
+
+    dash = client.get("/api/dashboard")
+    assert dash.status_code == 200
+    assert "storage_mode" in dash.json()
+
+    # Restore a cached lead onto a cold container & verify idempotency + subsequent PATCH
+    payload = {
+        "platform": "reddit",
+        "username": "vercel_cached_runner",
+        "display_name": "Riya K.",
+        "external_post_id": "rd_cached_99",
+        "post_url": "https://www.reddit.com/r/Fitness_India/comments/rd_cached_99/",
+        "post_text": "Looking for whey protein suggestions under 2500 without bloating.",
+        "intent_score": 82,
+        "recommended_product": "Clean Whey Isolate",
+        "drafted_dm": "Hi Riya!",
+        "status": "new",
+    }
+    r1 = client.post("/api/customers/restore", json=payload)
+    assert r1.status_code == 200
+    cid = r1.json()["id"]
+
+    r2 = client.post("/api/customers/restore", json=payload)
+    assert r2.status_code == 200
+    assert r2.json()["id"] == cid
+
+    patch = client.patch(f"/api/customers/{cid}", json={"notes": "Synced cleanly"})
+    assert patch.status_code == 200
+    assert patch.json()["notes"] == "Synced cleanly"
+
+    # Verify known_external_keys skips candidates cleanly in ingest_candidates
+    from backend.scraper import ingest_candidates
+    from backend.database import make_engine
+    from sqlalchemy.orm import sessionmaker
+    import os
+
+    eng = make_engine(Path(os.environ["STRIDEDESK_DB_PATH"]))
+    Sess = sessionmaker(bind=eng, autoflush=False, autocommit=False)
+    with Sess() as db:
+        run, inserted = ingest_candidates(
+            db=db,
+            candidates=[
+                {
+                    "platform": "instagram",
+                    "username": "ephemeral_skip_user",
+                    "external_post_id": "ig_ephemeral_1",
+                    "post_text": "Looking for home workout dumbbells in Bangalore",
+                }
+            ],
+            mode="live",
+            platforms=["instagram"],
+            keywords=["dumbbells"],
+            known_external_keys=["post:instagram:ig_ephemeral_1"],
+        )
+        assert run.inserted_new == 0
+        assert len(inserted) == 0
+    eng.dispose()

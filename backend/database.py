@@ -22,6 +22,24 @@ def is_vercel_runtime() -> bool:
     return bool(os.environ.get("VERCEL") or os.environ.get("VERCEL_ENV"))
 
 
+def has_external_database() -> bool:
+    """Return True when DATABASE_URL or POSTGRES_URL points to an external DB."""
+    return bool((os.environ.get("DATABASE_URL") or os.environ.get("POSTGRES_URL") or "").strip())
+
+
+def get_database_backend() -> str:
+    """Return active SQLAlchemy backend type ('postgres' or 'sqlite')."""
+    url = get_database_url()
+    return "postgres" if url.startswith("postgresql") else "sqlite"
+
+
+def get_storage_mode() -> str:
+    """Return 'ephemeral' when running on Vercel /tmp without an external database."""
+    if is_vercel_runtime() and not has_external_database():
+        return "ephemeral"
+    return "persistent"
+
+
 def normalize_database_url(raw_url: str) -> str:
     """Normalize Postgres connection URLs to SQLAlchemy psycopg3 driver syntax."""
     cleaned = raw_url.strip()

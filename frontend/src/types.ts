@@ -94,6 +94,8 @@ export interface DashboardSummary {
   seen_users_count: number;
   upcoming_calls_count: number;
   last_run: ScrapeRun | null;
+  storage_mode?: "ephemeral" | "persistent";
+  database_backend?: "postgres" | "sqlite";
 }
 
 export interface Product {

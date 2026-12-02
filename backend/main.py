@@ -23,7 +23,7 @@ from backend.calendar_utils import (
     build_ics_content,
     build_outlook_calendar_url,
 )
-from backend.database import ensure_ready, get_db, init_db
+from backend.database import ensure_ready, get_db, get_database_backend, get_storage_mode, init_db
 from backend.intelligence import answer_assistant_query, draft_dm_message
 from backend.models import (
     ActivityLog,
@@ -42,6 +42,7 @@ from backend.schemas import (
     AssistantResponseOut,
     CalendarEventOut,
     CustomerOut,
+    CustomerRestoreIn,
     CustomerUpdate,
     DmTone,
     InboxResetIn,
@@ -53,7 +54,13 @@ from backend.schemas import (
     ScrapeRunOut,
     SettingsPayload,
 )
-from backend.scraper import ingest_candidates, run_live_scrape_async
+from backend.scraper import (
+    canonicalize_url,
+    ingest_candidates,
+    normalize_platform,
+    normalize_username,
+    run_live_scrape_async,
+)
 from backend.seed import DEFAULT_SETTINGS, ensure_defaults, load_sample_leads
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -202,6 +209,8 @@ def _get_settings_dict(db: Session) -> dict[str, Any]:
 def health_check(db: Session = Depends(get_db)):
     return {
         "status": "ok",
+        "storage_mode": get_storage_mode(),
+        "database_backend": get_database_backend(),
         "customers": db.scalar(select(func.count(Customer.id))) or 0,
         "seen_posts": db.scalar(select(func.count(SeenPost.id))) or 0,
         "seen_users": db.scalar(select(func.count(SeenUser.id))) or 0,
@@ -241,7 +250,88 @@ def get_dashboard(db: Session = Depends(get_db)):
         "seen_users_count": db.scalar(select(func.count(SeenUser.id))) or 0,
         "upcoming_calls_count": upcoming_calls,
         "last_run": _serialize_run(last_run) if last_run else None,
+        "storage_mode": get_storage_mode(),
+        "database_backend": get_database_backend(),
     }
+
+
+@app.post("/api/customers/restore", response_model=CustomerOut)
+def restore_customer(payload: CustomerRestoreIn, db: Session = Depends(get_db)):
+    """Ensure a cached customer record exists in this container DB (used in Vercel ephemeral mode)."""
+    plat = normalize_platform(payload.platform)
+    uname = payload.username.strip().lstrip("@")
+    unorm = normalize_username(uname)
+    existing = db.scalar(
+        select(Customer)
+        .options(selectinload(Customer.activities))
+        .where((Customer.platform == plat) & (Customer.username_norm == unorm))
+        .limit(1)
+    )
+    if existing is not None:
+        return _serialize_customer(existing)
+
+    cust = Customer(
+        platform=plat,
+        username=uname,
+        username_norm=unorm,
+        display_name=payload.display_name or uname,
+        avatar_url=payload.avatar_url,
+        profile_url=payload.profile_url,
+        dm_url=payload.dm_url,
+        external_post_id=payload.external_post_id,
+        post_url=payload.post_url,
+        post_text=payload.post_text,
+        post_created_at=payload.post_created_at,
+        matched_keywords_json=json.dumps(payload.matched_keywords),
+        source_mode=payload.source_mode,
+        intent_score=payload.intent_score,
+        fitness_goal=payload.fitness_goal,
+        recommended_product=payload.recommended_product,
+        pain_points_json=json.dumps(payload.pain_points),
+        assistant_summary=payload.assistant_summary,
+        drafted_dm=payload.drafted_dm,
+        dm_tone=payload.dm_tone,
+        status=payload.status,
+        email=payload.email,
+        phone=payload.phone,
+        deal_value=payload.deal_value,
+        tags_json=json.dumps(payload.tags),
+        notes=payload.notes,
+        dm_sent_count=payload.dm_sent_count,
+        last_dm_at=payload.last_dm_at,
+    )
+    db.add(cust)
+    db.flush()
+
+    seen_post = db.scalar(
+        select(SeenPost)
+        .where((SeenPost.platform == plat) & (SeenPost.external_post_id == payload.external_post_id))
+        .limit(1)
+    )
+    if seen_post is None:
+        db.add(
+            SeenPost(
+                platform=plat,
+                external_post_id=payload.external_post_id,
+                post_url_canonical=canonicalize_url(payload.post_url),
+                author_username_norm=unorm,
+            )
+        )
+
+    seen_user = db.scalar(
+        select(SeenUser)
+        .where((SeenUser.platform == plat) & (SeenUser.username_norm == unorm))
+        .limit(1)
+    )
+    if seen_user is None:
+        db.add(SeenUser(platform=plat, username_norm=unorm))
+
+    db.commit()
+    db.refresh(cust)
+    reloaded = db.scalar(
+        select(Customer).options(selectinload(Customer.activities)).where(Customer.id == cust.id)
+    )
+    return _serialize_customer(reloaded or cust)
 
 
 @app.get("/api/customers", response_model=list[CustomerOut])
@@ -606,6 +696,7 @@ async def trigger_scrape(payload: ScrapeRequest, db: Session = Depends(get_db)):
         settings=settings,
         reddit_subreddits=payload.reddit_subreddits,
         reddit_search_all=payload.reddit_search_all,
+        known_external_keys=payload.known_external_keys,
     )
     inserted_ids = [c.id for c in inserted]
     full_inserted = (

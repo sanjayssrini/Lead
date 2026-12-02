@@ -105,10 +105,44 @@ export const api = {
     reddit_search_all?: boolean;
     limit_per_platform?: number;
     min_intent_score?: number;
+    known_external_keys?: string[];
   }) =>
     req<{ run: ScrapeRun; inserted_customers: Customer[] }>("/api/scrape/run", {
       method: "POST",
       body: JSON.stringify(payload),
+    }),
+  restoreCustomer: (c: Customer) =>
+    req<Customer>("/api/customers/restore", {
+      method: "POST",
+      body: JSON.stringify({
+        platform: c.platform,
+        username: c.username,
+        display_name: c.display_name,
+        avatar_url: c.avatar_url,
+        profile_url: c.profile_url,
+        dm_url: c.dm_url,
+        external_post_id: c.external_post_id,
+        post_url: c.post_url,
+        post_text: c.post_text,
+        post_created_at: c.post_created_at,
+        matched_keywords: c.matched_keywords,
+        source_mode: c.source_mode,
+        intent_score: c.intent_score,
+        fitness_goal: c.fitness_goal,
+        recommended_product: c.recommended_product,
+        pain_points: c.pain_points,
+        assistant_summary: c.assistant_summary,
+        drafted_dm: c.drafted_dm,
+        dm_tone: c.dm_tone,
+        status: c.status,
+        email: c.email,
+        phone: c.phone,
+        deal_value: c.deal_value,
+        tags: c.tags,
+        notes: c.notes,
+        dm_sent_count: c.dm_sent_count,
+        last_dm_at: c.last_dm_at,
+      }),
     }),
   loadSampleLeads: () =>
     req<{ run: ScrapeRun; inserted_customers: Customer[] }>("/api/scrape/sample", {

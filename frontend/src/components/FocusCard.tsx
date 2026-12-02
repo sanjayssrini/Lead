@@ -38,8 +38,8 @@ function friendlyTime(iso: string | null, fallbackIso: string): string {
     mins < 60
       ? `${mins}m ago`
       : mins < 1440
-      ? `${Math.floor(mins / 60)}h ago`
-      : `${Math.floor(mins / 1440)}d ago`;
+        ? `${Math.floor(mins / 60)}h ago`
+        : `${Math.floor(mins / 1440)}d ago`;
   const exact = d.toLocaleString(undefined, {
     day: "numeric",
     month: "short",
@@ -73,6 +73,23 @@ export const FocusCard: React.FC<FocusCardProps> = ({
     setNote(customer?.notes || "");
     setNoteSavedFlag(false);
   }, [customer?.id, customer?.drafted_dm, customer?.notes]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName?.toLowerCase() || "";
+      if (tag === "input" || tag === "textarea" || tag === "select" || target?.isContentEditable) {
+        return;
+      }
+      if (e.key === "ArrowLeft" && safeIdx > 0) {
+        onChangeIndex(safeIdx - 1);
+      } else if (e.key === "ArrowRight" && safeIdx < customers.length - 1) {
+        onChangeIndex(safeIdx + 1);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [safeIdx, customers.length, onChangeIndex]);
 
   if (!customer) return null;
 
@@ -162,23 +179,34 @@ export const FocusCard: React.FC<FocusCardProps> = ({
         <div className="dm-box">
           <div className="dm-box-top">
             <span className="dm-box-label">Ready-to-send message (tap to edit)</span>
-            <button
-              type="button"
-              className="btn btn-sm"
-              style={{ padding: "3px 10px", fontSize: 12 }}
-              onClick={() => {
-                const nextTone: DmTone =
-                  customer.dm_tone === "friendly"
-                    ? "punchy"
-                    : customer.dm_tone === "punchy"
-                    ? "coach"
-                    : "friendly";
-                onRegenerateDm(customer, nextTone);
-              }}
-              title="Auto-write a fresh wording"
-            >
-              <RefreshCw size={12} /> Rewrite
-            </button>
+            <div style={{ display: "flex", alignItems: "center", gap: 4, flexWrap: "wrap" }}>
+              {(
+                [
+                  { id: "friendly", label: "Friendly" },
+                  { id: "punchy", label: "Short" },
+                  { id: "coach", label: "Coach" },
+                ] as { id: DmTone; label: string }[]
+              ).map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  className={`pill-btn ${customer.dm_tone === t.id ? "active" : ""}`}
+                  style={{ padding: "2px 9px", fontSize: 11.5 }}
+                  onClick={() => onRegenerateDm(customer, t.id)}
+                >
+                  {t.label}
+                </button>
+              ))}
+              <button
+                type="button"
+                className="btn btn-sm"
+                style={{ padding: "3px 9px", fontSize: 11.5 }}
+                onClick={() => onRegenerateDm(customer, customer.dm_tone || "friendly")}
+                title="Write a fresh version"
+              >
+                <RefreshCw size={11} /> Fresh
+              </button>
+            </div>
           </div>
 
           <textarea

@@ -123,6 +123,37 @@ class ScrapeRequest(BaseModel):
     reddit_search_all: Optional[bool] = None
     limit_per_platform: int = Field(default=10, ge=1, le=50)
     min_intent_score: int = Field(default=25, ge=0, le=100)
+    known_external_keys: list[str] = Field(default_factory=list)
+
+
+class CustomerRestoreIn(BaseModel):
+    platform: str
+    username: str
+    display_name: str = ""
+    avatar_url: str = ""
+    profile_url: str = ""
+    dm_url: str = ""
+    external_post_id: str
+    post_url: str = ""
+    post_text: str = ""
+    post_created_at: Optional[datetime] = None
+    matched_keywords: list[str] = Field(default_factory=list)
+    source_mode: str = "live"
+    intent_score: int = 50
+    fitness_goal: str = "General Fitness"
+    recommended_product: str = ""
+    pain_points: list[str] = Field(default_factory=list)
+    assistant_summary: str = ""
+    drafted_dm: str = ""
+    dm_tone: DmTone = "friendly"
+    status: CustomerStatus = "new"
+    email: str = ""
+    phone: str = ""
+    deal_value: float = 0.0
+    tags: list[str] = Field(default_factory=list)
+    notes: str = ""
+    dm_sent_count: int = 0
+    last_dm_at: Optional[datetime] = None
 
 
 class InboxResetIn(BaseModel):

@@ -2,9 +2,11 @@ import React, { useState } from "react";
 import { PlusCircle, X } from "lucide-react";
 import { api } from "../api";
 
+import type { Customer } from "../types";
+
 interface QuickAddModalProps {
   onClose: () => void;
-  onAdded: (message: string) => Promise<void>;
+  onAdded: (message: string, inserted?: Customer[]) => Promise<void>;
 }
 
 export const QuickAddModal: React.FC<QuickAddModalProps> = ({ onClose, onAdded }) => {
@@ -28,9 +30,12 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({ onClose, onAdded }
         },
       ]);
       if (res.run.inserted_new > 0) {
-        await onAdded(`Added @${username} from ${platform} and wrote a DM for you!`);
+        await onAdded(
+          `Added @${username} from ${platform} and wrote a DM for you!`,
+          res.inserted_customers
+        );
       } else {
-        await onAdded(`Already saved before—skipped duplicate for @${username}.`);
+        await onAdded(`Already saved before—skipped duplicate for @${username}.`, []);
       }
       onClose();
     } finally {

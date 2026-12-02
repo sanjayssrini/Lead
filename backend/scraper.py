@@ -205,6 +205,7 @@ def ingest_candidates(
     client_name: str = "Maya",
     extra_notes: str = "",
     max_insert: Optional[int] = None,
+    known_external_keys: Optional[list[str]] = None,
 ) -> tuple[ScrapeRun, list[Customer]]:
     """
     Atomically deduplicate and store candidate leads.
@@ -214,6 +215,7 @@ def ingest_candidates(
     neither that post nor that user will EVER be scraped again—even if their card is
     later marked rejected or deleted.
     """
+    known_key_set = {k.strip().lower() for k in (known_external_keys or []) if k and k.strip()}
     run = ScrapeRun(
         platforms_json=json.dumps(platforms),
         keywords_json=json.dumps(keywords),
@@ -248,6 +250,14 @@ def ingest_candidates(
         ext_post_id = (raw.get("external_post_id") or "").strip() or _make_fallback_post_id(
             platform, username_norm, post_url, post_text
         )
+
+        # 0. Browser-carried dedupe keys (protects across stateless Vercel containers)
+        if f"post:{platform}:{ext_post_id}".lower() in known_key_set or f"{platform}:{ext_post_id}".lower() in known_key_set:
+            skipped_post += 1
+            continue
+        if f"user:{platform}:{username_norm}".lower() in known_key_set:
+            skipped_user += 1
+            continue
 
         # 1. Permanent Post Deduplication Check
         post_filters = [
@@ -472,11 +482,11 @@ async def _web_search_algos(
                         snippet = sn.get_text(" ", strip=True) if sn else ""
                         results.append((real, title, snippet))
                     if results:
-                        await asyncio.sleep(0.25)
+                        await asyncio.sleep(0.15)
                         return results
             except Exception:
                 pass
-            await asyncio.sleep(0.55)
+            await asyncio.sleep(0.25)
 
         # Fallback: DuckDuckGo HTML if Yahoo failed on both attempts
         try:
@@ -1222,6 +1232,7 @@ async def run_live_scrape_async(
     settings: dict[str, Any],
     reddit_subreddits: Optional[list[str]] = None,
     reddit_search_all: Optional[bool] = None,
+    known_external_keys: Optional[list[str]] = None,
 ) -> tuple[ScrapeRun, list[Customer]]:
     """Run Reddit, Instagram, X, Threads, and Facebook scrapers concurrently with rate control."""
     norm_platforms = [normalize_platform(p) for p in platforms]
@@ -1230,75 +1241,96 @@ async def run_live_scrape_async(
     search_all_flag = reddit_search_all if reddit_search_all is not None else bool(settings.get("reddit_search_all", True))
 
     search_offsets = _get_json_setting(db, "search_page_offsets")
-    sem = asyncio.Semaphore(2)
+    sem = asyncio.Semaphore(4)
 
-    async with httpx.AsyncClient(timeout=12) as shared_client:
+    async def _bounded(plat_name: str, coro):
+        try:
+            return await asyncio.wait_for(coro, timeout=8.5)
+        except asyncio.TimeoutError:
+            return [], f"{plat_name.title()} timed out cleanly."
+
+    async with httpx.AsyncClient(timeout=8) as shared_client:
         tasks = []
         for plat in norm_platforms:
             offset = int(search_offsets.get(plat, 1) or 1)
             if plat == "reddit":
                 tasks.append(
-                    _scrape_reddit_async(
-                        db=db,
-                        keywords=keywords,
-                        limit=limit_per_platform,
-                        client_id=settings.get("reddit_client_id", ""),
-                        client_secret=settings.get("reddit_client_secret", ""),
-                        target_region=target_region,
-                        custom_subreddits=sub_list,
-                        search_all=search_all_flag,
+                    _bounded(
+                        plat,
+                        _scrape_reddit_async(
+                            db=db,
+                            keywords=keywords,
+                            limit=limit_per_platform,
+                            client_id=settings.get("reddit_client_id", ""),
+                            client_secret=settings.get("reddit_client_secret", ""),
+                            target_region=target_region,
+                            custom_subreddits=sub_list,
+                            search_all=search_all_flag,
+                        ),
                     )
                 )
             elif plat == "x":
                 tasks.append(
-                    _scrape_x_async(
-                        shared_client,
-                        sem,
-                        keywords,
-                        limit_per_platform,
-                        settings.get("x_bearer_token", ""),
-                        target_region=target_region,
-                        page_offset=offset,
+                    _bounded(
+                        plat,
+                        _scrape_x_async(
+                            shared_client,
+                            sem,
+                            keywords,
+                            limit_per_platform,
+                            settings.get("x_bearer_token", ""),
+                            target_region=target_region,
+                            page_offset=offset,
+                        ),
                     )
                 )
             elif plat == "instagram":
                 tasks.append(
-                    _scrape_instagram_async(
-                        shared_client,
-                        sem,
-                        keywords=keywords,
-                        limit=limit_per_platform,
-                        instagram_token=settings.get("instagram_access_token", ""),
-                        instagram_user_id=settings.get("instagram_user_id", ""),
-                        apify_token=settings.get("apify_token", ""),
-                        dataset_ids=settings.get("apify_dataset_ids", []),
-                        target_region=target_region,
-                        page_offset=offset,
+                    _bounded(
+                        plat,
+                        _scrape_instagram_async(
+                            shared_client,
+                            sem,
+                            keywords=keywords,
+                            limit=limit_per_platform,
+                            instagram_token=settings.get("instagram_access_token", ""),
+                            instagram_user_id=settings.get("instagram_user_id", ""),
+                            apify_token=settings.get("apify_token", ""),
+                            dataset_ids=settings.get("apify_dataset_ids", []),
+                            target_region=target_region,
+                            page_offset=offset,
+                        ),
                     )
                 )
             elif plat == "threads":
                 tasks.append(
-                    _scrape_threads_async(
-                        shared_client,
-                        sem,
-                        keywords=keywords,
-                        limit=limit_per_platform,
-                        threads_token=settings.get("threads_access_token", ""),
-                        target_region=target_region,
-                        page_offset=offset,
+                    _bounded(
+                        plat,
+                        _scrape_threads_async(
+                            shared_client,
+                            sem,
+                            keywords=keywords,
+                            limit=limit_per_platform,
+                            threads_token=settings.get("threads_access_token", ""),
+                            target_region=target_region,
+                            page_offset=offset,
+                        ),
                     )
                 )
             elif plat == "facebook":
                 tasks.append(
-                    _scrape_facebook_async(
-                        shared_client,
-                        sem,
-                        keywords=keywords,
-                        limit=limit_per_platform,
-                        apify_token=settings.get("apify_token", ""),
-                        dataset_ids=settings.get("apify_dataset_ids", []),
-                        target_region=target_region,
-                        page_offset=offset,
+                    _bounded(
+                        plat,
+                        _scrape_facebook_async(
+                            shared_client,
+                            sem,
+                            keywords=keywords,
+                            limit=limit_per_platform,
+                            apify_token=settings.get("apify_token", ""),
+                            dataset_ids=settings.get("apify_dataset_ids", []),
+                            target_region=target_region,
+                            page_offset=offset,
+                        ),
                     )
                 )
 
@@ -1355,6 +1387,7 @@ async def run_live_scrape_async(
         client_name=settings.get("client_name", "Maya"),
         extra_notes=" | ".join(notes),
         max_insert=limit_per_platform,
+        known_external_keys=known_external_keys,
     )
 
 

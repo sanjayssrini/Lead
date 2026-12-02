@@ -1,10 +1,11 @@
 import React, { useEffect, useState } from "react";
 import { Bookmark, Download, Plus, Save, ShieldCheck, Trash2, X } from "lucide-react";
 import { api } from "../api";
-import type { DedupeLedger, DmTone, Product, SettingsConfig } from "../types";
+import type { DashboardSummary, DedupeLedger, DmTone, Product, SettingsConfig } from "../types";
 
 interface SettingsHubProps {
   settings: SettingsConfig | null;
+  dashboard?: DashboardSummary | null;
   onSettingsUpdated: (s: SettingsConfig) => void;
   onNotify: (msg: string) => void;
 }
@@ -21,6 +22,7 @@ const FRIENDLY_PLATFORMS = [
 
 export const SettingsHub: React.FC<SettingsHubProps> = ({
   settings,
+  dashboard,
   onSettingsUpdated,
   onNotify,
 }) => {
@@ -420,6 +422,24 @@ export const SettingsHub: React.FC<SettingsHubProps> = ({
               <p style={{ margin: 0, fontSize: 13.5, color: "var(--ink-secondary)" }}>
                 Download all your saved customers into an Excel-ready spreadsheet anytime.
               </p>
+              {dashboard?.storage_mode && (
+                <div
+                  style={{
+                    marginTop: 6,
+                    fontSize: 12,
+                    fontWeight: 600,
+                    color:
+                      dashboard.storage_mode === "ephemeral"
+                        ? "var(--status-pending)"
+                        : "var(--status-success)",
+                  }}
+                >
+                  {dashboard.storage_mode === "ephemeral"
+                    ? "Cloud Preview Storage: saved in this browser + temp server. Add Postgres (DATABASE_URL) in Vercel for shared multi-device sync."
+                    : `Connected Storage: ${dashboard.database_backend === "postgres" ? "Cloud PostgreSQL" : "Local SQLite Database"
+                    }`}
+                </div>
+              )}
             </div>
             <a className="btn btn-primary" href="/api/export/csv" download>
               <Download size={15} /> Download Excel Spreadsheet
