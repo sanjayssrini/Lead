@@ -10,7 +10,12 @@
       "emailPassword": true,
       "googleSignIn": {
         "oAuthBrandDisplayName": "StrideDesk",
-        "supportEmail": "9865192447s@gmail.com"
+        "supportEmail": "9865192447s@gmail.com",
+        "authorizedRedirectUris": [
+          "https://lead-bay-kappa.vercel.app",
+          "http://localhost:8000",
+          "http://localhost:5173"
+        ]
       }
     }
   }
