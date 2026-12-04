@@ -20,6 +20,10 @@ from sqlalchemy import or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from backend.discovery_engine import (
+    build_rag_fusion_queries,
+    discover_social_candidates_async,
+)
 from backend.intelligence import (
     SOUTH_INDIA_STATES,
     STATE_LOCATION_SIGNALS,
@@ -764,9 +768,9 @@ async def _web_search_algos(
             if r.status_code == 200 and len(r.text) > 5000:
                 soup = BeautifulSoup(r.text, "html.parser")
                 results: list[tuple[str, str, str]] = []
-                for comp in soup.select("div.algo"):
-                    a = comp.select_one("a")
-                    sn = comp.select_one("div.compText, p")
+                for comp in soup.select("div.algo, div.relsrch"):
+                    a = comp.select_one("h3 a, a")
+                    sn = comp.select_one("div.compText, div.Text, p")
                     if not a:
                         continue
                     href = a.get("href") or ""
@@ -954,6 +958,197 @@ async def _scrape_reddit_async(
     return items, f"Reddit (South India fresh <={max_age_days}d): {len(items)} posts"
 
 
+async def _discover_platform_via_framework(
+    platform: str,
+    client: httpx.AsyncClient,
+    sem: asyncio.Semaphore,
+    keywords: list[str],
+    limit: int,
+    target_states: Optional[list[str]] = None,
+    page_offset: int = 1,
+    max_age_days: int = 14,
+) -> tuple[list[dict[str, Any]], str]:
+    """Run RAG-Fusion + multi-engine ddgs search + Cormack/Clarke RRF + Scrapling enrichment."""
+    terms = _clean_keyword_terms(keywords)
+    chosen_states = [s for s in (target_states or SOUTH_INDIA_STATES) if s in STATE_QUERY_ANCHORS] or list(SOUTH_INDIA_STATES)
+    queries = build_rag_fusion_queries(
+        platform=platform,
+        terms=terms,
+        target_states=chosen_states,
+        state_anchors=STATE_QUERY_ANCHORS,
+        page_offset=page_offset,
+    )
+    timelimit = "d" if max_age_days <= 1 else ("w" if max_age_days <= 7 else "m")
+
+    async def _fallback_fn(q_str: str) -> list[tuple[str, str, str]]:
+        return await _web_search_algos(client, sem, q_str, offset_start=page_offset, freshness=timelimit)
+
+    fused, engines = await discover_social_candidates_async(
+        platform=platform,
+        queries=queries,
+        timelimit=timelimit,
+        canonicalize_fn=canonicalize_url,
+        fallback_search_fn=_fallback_fn,
+        max_per_query=max(6, min(12, limit)),
+        enrich_opengraph=(platform in ("instagram", "threads")),
+        max_enrich=min(8, max(4, limit)),
+    )
+
+    items: list[dict[str, Any]] = []
+    seen_ids: set[str] = set()
+    store_tokens = ("sups", "supplement", "nutrition", "store", "shop", "mart", "pharma", "official", "deals", "talks", "clinic")
+    ig_reserved = {"p", "reel", "reels", "explore", "popular", "accounts", "stories", "tv", "tags", "about", "directory"}
+    fb_reserved = {"groups", "share", "watch", "marketplace", "events", "pages", "hashtag", "login", "help", "policies"}
+
+    for cand in fused:
+        real = str(cand.get("href") or "").strip()
+        title = str(cand.get("title") or "").strip()
+        body = str(cand.get("body") or "").strip()
+        clean_text = body or title
+        if not real or not clean_text:
+            continue
+
+        parsed = urlparse(real)
+        parts = [p for p in parsed.path.split("/") if p]
+        raw_date_hint = " ".join(
+            x for x in (str(cand.get("enriched_date") or ""), body, str(cand.get("fallback_date_hint") or "")) if x
+        )
+
+        if platform == "x":
+            m = re.match(r"https?://(?:x|twitter)\.com/([A-Za-z0-9_]+)/status/(\d+)", real)
+            if not m:
+                continue
+            handle, post_id = m.group(1), m.group(2)
+            if handle.lower() in ("status", "i", "search", "home", "explore") or post_id in seen_ids:
+                continue
+            dt_iso = extract_x_snowflake_iso(post_id) or parse_snippet_datetime(raw_date_hint)
+            dt = _parse_any_datetime(dt_iso)
+            if dt and not _is_within_age_limit(dt, max_age_days):
+                continue
+            if not _is_relevant_social_buyer_text(clean_text, terms):
+                continue
+            seen_ids.add(post_id)
+            display_name = title.split(" on X:", 1)[0].strip() if " on X:" in title else handle
+            items.append(
+                {
+                    "platform": "x",
+                    "username": handle,
+                    "display_name": display_name or handle,
+                    "profile_url": f"https://x.com/{handle}",
+                    "external_post_id": post_id,
+                    "post_url": f"https://x.com/{handle}/status/{post_id}",
+                    "post_text": clean_text,
+                    "post_created_at": dt_iso,
+                }
+            )
+        elif platform == "instagram":
+            if "instagram.com/" not in real.lower() or not parts or parts[0].lower() in ("popular", "explore", "accounts", "tags", "directory"):
+                continue
+            if not _is_relevant_social_buyer_text(clean_text, terms):
+                continue
+            dt = _parse_any_datetime(raw_date_hint)
+            if dt and not _is_within_age_limit(dt, max_age_days):
+                continue
+            handle = str(cand.get("enriched_handle") or "").strip()
+            post_id = ""
+            if parts[0].lower() not in ig_reserved:
+                handle = handle or parts[0]
+                post_id = parts[2] if len(parts) >= 3 and parts[1].lower() in ("p", "reel", "reels") else handle
+            else:
+                post_id = parts[1] if len(parts) >= 2 else ""
+                if not handle:
+                    m_handle = (
+                        re.search(r"-\s*([A-Za-z0-9._]{2,30})\s+on\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)", clean_text)
+                        or re.search(r"([A-Za-z0-9._]{3,30})\s+on\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)", clean_text)
+                        or re.search(r"comments?\s*-\s*([A-Za-z0-9._]{3,30})\s+on\s+", clean_text)
+                        or re.search(r"\(@([A-Za-z0-9._]{2,30})\)", clean_text)
+                        or re.search(r"@([A-Za-z0-9._]{3,30})", clean_text)
+                    )
+                    handle = m_handle.group(1) if m_handle else (f"post_{post_id}" if post_id else "")
+            if not handle or not post_id or post_id in seen_ids:
+                continue
+            if any(tok in handle.lower() for tok in store_tokens):
+                continue
+            seen_ids.add(post_id)
+            display = str(cand.get("enriched_display_name") or "").strip() or (handle if not handle.startswith("post_") else "Instagram User")
+            items.append(
+                {
+                    "platform": "instagram",
+                    "username": handle,
+                    "display_name": display,
+                    "profile_url": f"https://www.instagram.com/{handle}/" if not handle.startswith("post_") else real,
+                    "external_post_id": f"ig_{post_id}",
+                    "post_url": real,
+                    "post_text": clean_text,
+                    "post_created_at": dt.isoformat() if dt else "",
+                }
+            )
+        elif platform == "threads":
+            if "threads.com/" not in real.lower() and "threads.net/" not in real.lower():
+                continue
+            m = re.search(r"threads\.(?:com|net)/@([A-Za-z0-9._]+)(?:/post/([A-Za-z0-9_-]+))?", real)
+            if not m:
+                continue
+            handle = str(cand.get("enriched_handle") or m.group(1)).strip()
+            post_id = m.group(2) or handle
+            if post_id in seen_ids or not _is_relevant_social_buyer_text(clean_text, terms):
+                continue
+            dt = _parse_any_datetime(raw_date_hint)
+            if dt and not _is_within_age_limit(dt, max_age_days):
+                continue
+            seen_ids.add(post_id)
+            display = str(cand.get("enriched_display_name") or "").strip() or handle
+            items.append(
+                {
+                    "platform": "threads",
+                    "username": handle,
+                    "display_name": display,
+                    "profile_url": f"https://www.threads.com/@{handle}",
+                    "external_post_id": f"th_{post_id}",
+                    "post_url": real,
+                    "post_text": clean_text,
+                    "post_created_at": dt.isoformat() if dt else "",
+                }
+            )
+        elif platform == "facebook":
+            if "facebook.com/" not in real.lower() or "business.facebook.com" in real.lower() or not parts:
+                continue
+            if not _is_relevant_social_buyer_text(clean_text, terms):
+                continue
+            dt = _parse_any_datetime(raw_date_hint)
+            if dt and not _is_within_age_limit(dt, max_age_days):
+                continue
+            if parts[0].lower() == "groups" and len(parts) >= 2:
+                handle = f"group_{parts[1]}"
+                post_id = parts[3] if len(parts) >= 4 else parts[1]
+                display = "Facebook Community Group"
+            elif parts[0].lower() not in fb_reserved:
+                handle = parts[0]
+                post_id = parts[2] if len(parts) >= 3 and parts[1].lower() in ("posts", "videos") else handle
+                display = handle
+            else:
+                continue
+            if post_id in seen_ids:
+                continue
+            seen_ids.add(post_id)
+            items.append(
+                {
+                    "platform": "facebook",
+                    "username": handle,
+                    "display_name": display,
+                    "profile_url": real,
+                    "external_post_id": f"fb_{post_id}",
+                    "post_url": real,
+                    "post_text": clean_text,
+                    "post_created_at": dt.isoformat() if dt else "",
+                }
+            )
+
+    eng_tag = "+".join(engines) if engines else "RRF"
+    enrich_tag = "+Scrapling" if platform in ("instagram", "threads") else ""
+    return items, f"{platform.title()} ({eng_tag}+RRF{enrich_tag}): {len(items)} fresh leads"
+
+
 async def _scrape_x_async(
     client: httpx.AsyncClient,
     sem: asyncio.Semaphore,
@@ -965,12 +1160,10 @@ async def _scrape_x_async(
     max_age_days: int = 14,
     strict_official: bool = False,
 ) -> tuple[list[dict[str, Any]], str]:
-    state_frag = _build_state_query_fragment(target_states)
     terms = _clean_keyword_terms(keywords)
     token = _resolve_credential(bearer_token, "X_BEARER_TOKEN", "TWITTER_BEARER_TOKEN")
 
     if token:
-        # X Recent Search covers up to 7 days; clamp start_time with clock-skew safety margin.
         bounded_days = min(max(1, max_age_days), 6)
         start_dt = datetime.now(timezone.utc) - (
             timedelta(days=6, hours=23) if max_age_days >= 7 else timedelta(days=bounded_days)
@@ -1024,56 +1217,29 @@ async def _scrape_x_async(
             q_intent = _build_x_v2_query(terms, target_states, include_intent=True)
             items, err = await _query_x_v2(q_intent)
             if err:
+                if not strict_official:
+                    fb_items, fb_msg = await _discover_platform_via_framework(
+                        "x", client, sem, keywords, limit, target_states, page_offset, max_age_days
+                    )
+                    return fb_items, f"{err} -> fallback: {fb_msg}"
                 return [], err
             if not items:
                 q_broad = _build_x_v2_query(terms, target_states, include_intent=False)
                 broad_items, err2 = await _query_x_v2(q_broad)
-                if err2 and not items:
+                if err2 and strict_official:
                     return [], err2
                 items = [it for it in broad_items if _is_relevant_social_buyer_text(it["post_text"], terms)]
             return items, f"X (Official API v2 South India): {len(items)} posts"
         except Exception as exc:
-            return [], f"X API v2 error: {exc}"
+            if strict_official:
+                return [], f"X API v2 error: {exc}"
 
     if strict_official:
         return [], "X API v2 skipped: add X Bearer Token (Strict Official API mode)."
 
-    q1 = f"site:x.com {terms[0]} (suggest OR recommend OR looking for) {state_frag}"
-    q2 = f"site:x.com {terms[1] if len(terms) > 1 else terms[0]} (help OR review OR need) {state_frag}"
-    items = []
-    seen_ids: set[str] = set()
-    fresh_flag = "w" if max_age_days <= 7 else "m"
-
-    for q in (q1, q2):
-        for real, title, snippet in await _web_search_algos(client, sem, q, offset_start=page_offset, freshness=fresh_flag):
-            m = re.match(r"https?://(?:x|twitter)\.com/([A-Za-z0-9_]+)/status/(\d+)", real)
-            if not m:
-                continue
-            handle, status_id = m.group(1), m.group(2)
-            if handle.lower() in ("status", "i", "search", "home", "explore") or status_id in seen_ids:
-                continue
-            post_text = snippet or title
-            if not _is_relevant_social_buyer_text(post_text, terms):
-                continue
-            dt_iso = extract_x_snowflake_iso(status_id) or parse_snippet_datetime(snippet)
-            dt = _parse_any_datetime(dt_iso)
-            if dt and not _is_within_age_limit(dt, max_age_days):
-                continue
-            seen_ids.add(status_id)
-            display_name = title.split(" on X:", 1)[0].strip() if " on X:" in title else handle
-            items.append(
-                {
-                    "platform": "x",
-                    "username": handle,
-                    "display_name": display_name or handle,
-                    "profile_url": f"https://x.com/{handle}",
-                    "external_post_id": status_id,
-                    "post_url": f"https://x.com/{handle}/status/{status_id}",
-                    "post_text": post_text,
-                    "post_created_at": dt_iso,
-                }
-            )
-    return items, f"X (Public Web Fallback; add X Bearer Token for API v2): {len(items)} fresh posts"
+    return await _discover_platform_via_framework(
+        "x", client, sem, keywords, limit, target_states, page_offset, max_age_days
+    )
 
 
 async def _scrape_instagram_async(
@@ -1191,72 +1357,9 @@ async def _scrape_instagram_async(
         if rows:
             return rows, msg
 
-    state_frag = _build_state_query_fragment(target_states)
-    queries = [
-        f"site:instagram.com/p (looking for OR suggest OR recommend) {terms[0]} {state_frag}",
-        f"site:instagram.com/p {terms[1] if len(terms) > 1 else terms[0]} {state_frag}",
-    ]
-    reserved = {"p", "reel", "reels", "explore", "popular", "accounts", "stories", "tv", "tags", "about"}
-    items = []
-    seen_ids: set[str] = set()
-    fresh_flag = "w" if max_age_days <= 7 else "m"
-
-    for q in queries:
-        for real, title, snippet in await _web_search_algos(client, sem, q, offset_start=page_offset, freshness=fresh_flag):
-            if "instagram.com/" not in real.lower():
-                continue
-            parsed = urlparse(real)
-            parts = [p for p in parsed.path.split("/") if p]
-            if not parts or parts[0].lower() in ("popular", "explore", "accounts", "tags"):
-                continue
-            clean_text = snippet or title
-            if not _is_relevant_social_buyer_text(clean_text, terms):
-                continue
-
-            dt = _parse_any_datetime(snippet)
-            if dt and not _is_within_age_limit(dt, max_age_days):
-                continue
-
-            handle = ""
-            post_id = ""
-            if parts[0].lower() not in reserved:
-                handle = parts[0]
-                post_id = parts[2] if len(parts) >= 3 and parts[1].lower() in ("p", "reel") else handle
-            else:
-                m_handle = (
-                    re.search(r"([A-Za-z0-9._]{3,30})\s+on\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)", snippet)
-                    or re.search(r"comments?\s*-\s*([A-Za-z0-9._]{3,30})\s+on\s+", snippet)
-                    or re.search(r"\(@([A-Za-z0-9._]{2,30})\)", snippet)
-                    or re.search(r"\bFollow\s+([A-Za-z0-9._]{2,30})\b", snippet)
-                    or re.search(r"@([A-Za-z0-9._]{3,30})", snippet)
-                )
-                if m_handle:
-                    handle = m_handle.group(1)
-                    post_id = parts[1] if len(parts) >= 2 else handle
-                elif len(parts) >= 2:
-                    post_id = parts[1]
-                    handle = f"post_{post_id}"
-
-            if not handle or post_id in seen_ids:
-                continue
-            store_tokens = ("sups", "supplement", "nutrition", "store", "shop", "mart", "pharma", "official", "deals", "talks", "clinic")
-            if any(tok in handle.lower() for tok in store_tokens):
-                continue
-            seen_ids.add(post_id)
-            display = handle if not handle.startswith("post_") else "Instagram User"
-            items.append(
-                {
-                    "platform": "instagram",
-                    "username": handle,
-                    "display_name": display,
-                    "profile_url": f"https://www.instagram.com/{handle}/" if not handle.startswith("post_") else real,
-                    "external_post_id": f"ig_{post_id}",
-                    "post_url": real,
-                    "post_text": clean_text,
-                    "post_created_at": dt.isoformat() if dt else "",
-                }
-            )
-    return items, f"Instagram (Public Web Fallback; add Meta IG Token + ID for Graph API): {len(items)} fresh posts"
+    return await _discover_platform_via_framework(
+        "instagram", client, sem, keywords, limit, target_states, page_offset, max_age_days
+    )
 
 
 async def _scrape_threads_async(
@@ -1342,46 +1445,9 @@ async def _scrape_threads_async(
     if strict_official:
         return [], "Meta Threads API skipped: add Threads Access Token (Strict Official API mode)."
 
-    state_frag = _build_state_query_fragment(target_states)
-    queries = [
-        f"(site:threads.net OR site:threads.com) (recommend OR suggest OR looking) {terms[0]} {state_frag}",
-        f"(site:threads.net OR site:threads.com) {terms[1] if len(terms) > 1 else terms[0]} {state_frag}",
-    ]
-    items = []
-    seen_ids: set[str] = set()
-    fresh_flag = "w" if max_age_days <= 7 else "m"
-
-    for q in queries:
-        for real, title, snippet in await _web_search_algos(client, sem, q, offset_start=page_offset, freshness=fresh_flag):
-            if "threads.com/" not in real.lower() and "threads.net/" not in real.lower():
-                continue
-            m = re.search(r"threads\.(?:com|net)/@([A-Za-z0-9._]+)(?:/post/([A-Za-z0-9_-]+))?", real)
-            if not m:
-                continue
-            handle = m.group(1)
-            post_id = m.group(2) or handle
-            if post_id in seen_ids:
-                continue
-            clean_text = snippet or title
-            if not _is_relevant_social_buyer_text(clean_text, terms):
-                continue
-            dt = _parse_any_datetime(snippet)
-            if dt and not _is_within_age_limit(dt, max_age_days):
-                continue
-            seen_ids.add(post_id)
-            items.append(
-                {
-                    "platform": "threads",
-                    "username": handle,
-                    "display_name": handle,
-                    "profile_url": f"https://www.threads.com/@{handle}",
-                    "external_post_id": f"th_{post_id}",
-                    "post_url": real,
-                    "post_text": clean_text,
-                    "post_created_at": dt.isoformat() if dt else "",
-                }
-            )
-    return items, f"Threads (Public Web Fallback; add Threads Token for Official API): {len(items)} fresh posts"
+    return await _discover_platform_via_framework(
+        "threads", client, sem, keywords, limit, target_states, page_offset, max_age_days
+    )
 
 
 async def _scrape_facebook_async(
@@ -1574,57 +1640,9 @@ async def _scrape_facebook_async(
         if rows:
             return rows, msg
 
-    state_frag = _build_state_query_fragment(target_states)
-    queries = [
-        f"site:facebook.com/groups (suggest OR recommend OR looking) {terms[0]} {state_frag}",
-        f"site:facebook.com/groups {terms[1] if len(terms) > 1 else terms[0]} {state_frag}",
-    ]
-    reserved = {"groups", "share", "watch", "marketplace", "events", "pages", "hashtag", "login", "help", "policies"}
-    items = []
-    seen_ids: set[str] = set()
-    fresh_flag = "w" if max_age_days <= 7 else "m"
-
-    for q in queries:
-        for real, title, snippet in await _web_search_algos(client, sem, q, offset_start=page_offset, freshness=fresh_flag):
-            if "facebook.com/" not in real.lower() or "business.facebook.com" in real.lower():
-                continue
-            clean_text = snippet or title
-            if not _is_relevant_social_buyer_text(clean_text, terms):
-                continue
-            dt = _parse_any_datetime(snippet)
-            if dt and not _is_within_age_limit(dt, max_age_days):
-                continue
-            parsed = urlparse(real)
-            parts = [p for p in parsed.path.split("/") if p]
-            if not parts:
-                continue
-            if parts[0].lower() == "groups" and len(parts) >= 2:
-                handle = f"group_{parts[1]}"
-                post_id = parts[3] if len(parts) >= 4 else parts[1]
-                display_name = "Facebook Community Group"
-            elif parts[0].lower() not in reserved:
-                handle = parts[0]
-                post_id = parts[2] if len(parts) >= 3 and parts[1].lower() in ("posts", "videos") else handle
-                display_name = handle
-            else:
-                continue
-
-            if post_id in seen_ids:
-                continue
-            seen_ids.add(post_id)
-            items.append(
-                {
-                    "platform": "facebook",
-                    "username": handle,
-                    "display_name": display_name,
-                    "profile_url": real,
-                    "external_post_id": f"fb_{post_id}",
-                    "post_url": real,
-                    "post_text": clean_text,
-                    "post_created_at": dt.isoformat() if dt else "",
-                }
-            )
-    return items, f"Facebook (Public Web Fallback; add Meta Token + Page IDs for Graph API): {len(items)} fresh posts"
+    return await _discover_platform_via_framework(
+        "facebook", client, sem, keywords, limit, target_states, page_offset, max_age_days
+    )
 
 
 async def _scrape_apify_async(
@@ -1708,7 +1726,7 @@ async def run_live_scrape_async(
 
     async def _bounded(plat_name: str, coro):
         try:
-            return await asyncio.wait_for(coro, timeout=9.0)
+            return await asyncio.wait_for(coro, timeout=14.0)
         except (TimeoutError, asyncio.CancelledError):
             return [], f"{plat_name.title()} timed out cleanly."
         except Exception as exc:

@@ -455,130 +455,150 @@ export const SettingsHub: React.FC<SettingsHubProps> = ({
 
           <div className="panel">
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8, marginBottom: 6 }}>
-              <h3 style={{ margin: 0 }}>Official Meta &amp; X APIs</h3>
-              <label style={{ fontSize: 12.5, display: "inline-flex", gap: 6, cursor: "pointer", fontWeight: 600 }}>
-                <input
-                  type="checkbox"
-                  checked={Boolean(form.strict_official_apis)}
-                  onChange={(e) => setForm({ ...form, strict_official_apis: e.target.checked })}
-                />
-                Strict Official APIs Only (no web-search fallback)
-              </label>
-            </div>
-            <p style={{ margin: "0 0 12px", fontSize: 13, color: "var(--ink-secondary)", lineHeight: 1.5 }}>
-              Whenever tokens are saved below, StrideDesk queries official <strong>X API v2</strong>, <strong>Meta Threads Keyword Search API</strong>, <strong>Instagram Graph API v22.0</strong>, and <strong>Facebook Graph API v22.0</strong> directly. Leave Strict mode OFF if you still want public web fallback when a token isn&apos;t entered yet.
-            </p>
-
-            <div className="form-grid">
-              <div className="field">
-                <label>X API v2 Bearer Token</label>
-                <input
-                  type="password"
-                  value={form.x_bearer_token}
-                  placeholder="AAAA... (api.x.com/2/tweets/search/recent)"
-                  onChange={(e) => setForm({ ...form, x_bearer_token: e.target.value })}
-                />
+              <div>
+                <h3 style={{ margin: 0 }}>Smart Web Discovery Framework (No API Keys Needed)</h3>
+                <p style={{ margin: "4px 0 0", fontSize: 13, color: "var(--ink-secondary)", lineHeight: 1.5 }}>
+                  Powered by <strong>ddgs Multi-Engine Search</strong> (Yahoo + Bing Chrome-TLS), <strong>Scrapling OpenGraph Extraction</strong>, and <strong>RAG-Fusion + Reciprocal Rank Fusion (RRF)</strong> across Instagram Reels &amp; Posts, Threads, Facebook Groups, X, and Reddit.
+                </p>
               </div>
-              <div className="field">
-                <label>Meta Threads Access Token</label>
-                <input
-                  type="password"
-                  value={form.threads_access_token}
-                  placeholder="THQ... (graph.threads.net/v1.0/keyword_search)"
-                  onChange={(e) => setForm({ ...form, threads_access_token: e.target.value })}
-                />
-              </div>
-              <div className="field">
-                <label>Instagram Graph Access Token</label>
-                <input
-                  type="password"
-                  value={form.instagram_access_token}
-                  placeholder="EAAG... (ig_hashtag_search)"
-                  onChange={(e) => setForm({ ...form, instagram_access_token: e.target.value })}
-                />
-              </div>
-              <div className="field">
-                <label>Instagram Business User ID</label>
-                <input
-                  value={form.instagram_user_id}
-                  placeholder="178414..."
-                  onChange={(e) => setForm({ ...form, instagram_user_id: e.target.value })}
-                />
-              </div>
-              <div className="field">
-                <label>Facebook / Meta Graph Access Token</label>
-                <input
-                  type="password"
-                  value={form.facebook_access_token || ""}
-                  placeholder="EAAG... (graph.facebook.com/v22.0)"
-                  onChange={(e) => setForm({ ...form, facebook_access_token: e.target.value })}
-                />
-              </div>
+              <span
+                style={{
+                  fontSize: 12,
+                  fontWeight: 700,
+                  padding: "5px 10px",
+                  borderRadius: 999,
+                  background: "var(--bg-canvas)",
+                  border: "1px solid var(--border-strong)",
+                  color: "var(--status-success)",
+                }}
+              >
+                Zero-Key Active
+              </span>
             </div>
 
-            <div style={{ marginTop: 14, paddingTop: 12, borderTop: "1px solid var(--border)" }}>
-              <strong style={{ fontSize: 13 }}>Monitored South India Facebook Page IDs / Handles (Graph API v22.0)</strong>
-              <p style={{ margin: "4px 0 10px", fontSize: 12.5, color: "var(--ink-secondary)" }}>
-                Meta removed Facebook Groups API in v19.0 and blocks global user post search. Add South India fitness/nutrition Page IDs (or handles) to scan their posts &amp; buyer comments via Graph API v22.0.
-              </p>
-              <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 10 }}>
-                {(form.facebook_page_ids || []).map((pid) => (
-                  <span
-                    key={pid}
-                    style={{
-                      display: "inline-flex",
-                      alignItems: "center",
-                      gap: 5,
-                      padding: "4px 10px",
-                      borderRadius: 999,
-                      background: "var(--bg-canvas)",
-                      border: "1px solid var(--border-strong)",
-                      fontSize: 12.5,
-                    }}
-                  >
-                    {pid}
+            <details style={{ marginTop: 12 }}>
+              <summary style={{ cursor: "pointer", fontWeight: 600, fontSize: 13, color: "var(--ink-secondary)" }}>
+                Optional: Official Meta / X API Override Tokens &amp; Strict Toggle
+              </summary>
+              <div style={{ marginTop: 12 }}>
+                <label style={{ fontSize: 12.5, display: "inline-flex", gap: 6, cursor: "pointer", fontWeight: 600, marginBottom: 12 }}>
+                  <input
+                    type="checkbox"
+                    checked={Boolean(form.strict_official_apis)}
+                    onChange={(e) => setForm({ ...form, strict_official_apis: e.target.checked })}
+                  />
+                  Strict Official APIs Only (disable zero-key web discovery fallback)
+                </label>
+
+                <div className="form-grid">
+                  <div className="field">
+                    <label>X API v2 Bearer Token</label>
+                    <input
+                      type="password"
+                      value={form.x_bearer_token}
+                      placeholder="AAAA... (optional paid tier)"
+                      onChange={(e) => setForm({ ...form, x_bearer_token: e.target.value })}
+                    />
+                  </div>
+                  <div className="field">
+                    <label>Meta Threads Access Token</label>
+                    <input
+                      type="password"
+                      value={form.threads_access_token}
+                      placeholder="THQ... (optional)"
+                      onChange={(e) => setForm({ ...form, threads_access_token: e.target.value })}
+                    />
+                  </div>
+                  <div className="field">
+                    <label>Instagram Graph Access Token</label>
+                    <input
+                      type="password"
+                      value={form.instagram_access_token}
+                      placeholder="EAAG... (optional)"
+                      onChange={(e) => setForm({ ...form, instagram_access_token: e.target.value })}
+                    />
+                  </div>
+                  <div className="field">
+                    <label>Instagram Business User ID</label>
+                    <input
+                      value={form.instagram_user_id}
+                      placeholder="178414..."
+                      onChange={(e) => setForm({ ...form, instagram_user_id: e.target.value })}
+                    />
+                  </div>
+                  <div className="field">
+                    <label>Facebook / Meta Graph Access Token</label>
+                    <input
+                      type="password"
+                      value={form.facebook_access_token || ""}
+                      placeholder="EAAG... (optional)"
+                      onChange={(e) => setForm({ ...form, facebook_access_token: e.target.value })}
+                    />
+                  </div>
+                </div>
+
+                <div style={{ marginTop: 14, paddingTop: 12, borderTop: "1px solid var(--border)" }}>
+                  <strong style={{ fontSize: 13 }}>Monitored South India Facebook Page IDs / Handles (Optional Graph API)</strong>
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: 6, margin: "8px 0 10px" }}>
+                    {(form.facebook_page_ids || []).map((pid) => (
+                      <span
+                        key={pid}
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: 5,
+                          padding: "4px 10px",
+                          borderRadius: 999,
+                          background: "var(--bg-canvas)",
+                          border: "1px solid var(--border-strong)",
+                          fontSize: 12.5,
+                        }}
+                      >
+                        {pid}
+                        <button
+                          type="button"
+                          style={{ border: "none", background: "transparent", cursor: "pointer", padding: 0 }}
+                          onClick={() => removeFbPage(pid)}
+                        >
+                          <X size={12} color="var(--ink-muted)" />
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                    <input
+                      style={{
+                        flex: 1,
+                        maxWidth: 300,
+                        padding: "8px 12px",
+                        borderRadius: 999,
+                        border: "1px solid var(--border-strong)",
+                      }}
+                      placeholder="Page ID, handle, or facebook.com/PageName"
+                      value={newFbPage}
+                      onChange={(e) => setNewFbPage(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          addFbPage();
+                        }
+                      }}
+                    />
+                    <button type="button" className="btn btn-sm" onClick={addFbPage}>
+                      <Plus size={14} /> Add Page
+                    </button>
                     <button
                       type="button"
-                      style={{ border: "none", background: "transparent", cursor: "pointer", padding: 0 }}
-                      onClick={() => removeFbPage(pid)}
+                      className="btn btn-primary btn-sm"
+                      style={{ marginLeft: "auto" }}
+                      onClick={() => handleSaveSettings()}
                     >
-                      <X size={12} color="var(--ink-muted)" />
+                      <Save size={14} /> Save API Settings
                     </button>
-                  </span>
-                ))}
+                  </div>
+                </div>
               </div>
-              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                <input
-                  style={{
-                    flex: 1,
-                    maxWidth: 300,
-                    padding: "8px 12px",
-                    borderRadius: 999,
-                    border: "1px solid var(--border-strong)",
-                  }}
-                  placeholder="Page ID, handle, or facebook.com/PageName"
-                  value={newFbPage}
-                  onChange={(e) => setNewFbPage(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") {
-                      e.preventDefault();
-                      addFbPage();
-                    }
-                  }}
-                />
-                <button type="button" className="btn btn-sm" onClick={addFbPage}>
-                  <Plus size={14} /> Add Page
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-primary btn-sm"
-                  style={{ marginLeft: "auto" }}
-                  onClick={() => handleSaveSettings()}
-                >
-                  <Save size={14} /> Save API Keys &amp; Settings
-                </button>
-              </div>
-            </div>
+            </details>
           </div>
 
           <div className="panel">
