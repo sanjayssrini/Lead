@@ -14,9 +14,23 @@ import re
 from typing import Any, Callable, Optional
 from urllib.parse import urlparse
 
-import primp
-from ddgs import DDGS
-from scrapling import Selector
+from bs4 import BeautifulSoup
+import httpx
+
+try:
+    import primp
+except ImportError:  # pragma: no cover - optional runtime fallback
+    primp = None  # type: ignore[assignment]
+
+try:
+    from ddgs import DDGS
+except ImportError:  # pragma: no cover - optional runtime fallback
+    DDGS = None  # type: ignore[assignment,misc]
+
+try:
+    from scrapling import Selector
+except ImportError:  # pragma: no cover - optional runtime fallback
+    Selector = None  # type: ignore[assignment,misc]
 
 logger = logging.getLogger(__name__)
 
@@ -104,6 +118,8 @@ def _run_ddgs_query_sync(
     max_results: int,
 ) -> list[dict[str, Any]]:
     """Execute one synchronous DDGS query (uses Chrome TLS via primp internally)."""
+    if DDGS is None:
+        return []
     try:
         client = DDGS(timeout=8)
         rows = client.text(query, timelimit=timelimit, max_results=max_results, backend=backend)
@@ -183,22 +199,31 @@ def parse_social_opengraph_html(html_text: str, final_url: str, platform: str) -
     if any(marker in low_final for marker in _LOGIN_WALL_MARKERS):
         return {}
 
-    sel = Selector(html_text)
-    og_desc = (
-        sel.css('meta[property="og:description"]::attr(content)').get()
-        or sel.css('meta[name="description"]::attr(content)').get()
-        or ""
-    ).strip()
-    og_title = (
-        sel.css('meta[property="og:title"]::attr(content)').get()
-        or sel.css("title::text").get()
-        or ""
-    ).strip()
-    pub_time = (
-        sel.css('meta[property="article:published_time"]::attr(content)').get()
-        or sel.css("time::attr(datetime)").get()
-        or ""
-    ).strip()
+    if Selector is not None:
+        sel = Selector(html_text)
+        og_desc = (
+            sel.css('meta[property="og:description"]::attr(content)').get()
+            or sel.css('meta[name="description"]::attr(content)').get()
+            or ""
+        ).strip()
+        og_title = (
+            sel.css('meta[property="og:title"]::attr(content)').get()
+            or sel.css("title::text").get()
+            or ""
+        ).strip()
+        pub_time = (
+            sel.css('meta[property="article:published_time"]::attr(content)').get()
+            or sel.css("time::attr(datetime)").get()
+            or ""
+        ).strip()
+    else:  # pragma: no cover - fallback when scrapling isn't installed
+        soup = BeautifulSoup(html_text, "html.parser")
+        m_desc = soup.find("meta", attrs={"property": "og:description"}) or soup.find("meta", attrs={"name": "description"})
+        m_title = soup.find("meta", attrs={"property": "og:title"})
+        m_time = soup.find("meta", attrs={"property": "article:published_time"})
+        og_desc = str(m_desc.get("content") or "").strip() if m_desc else ""
+        og_title = str(m_title.get("content") or (soup.title.string if soup.title else "") or "").strip()
+        pub_time = str(m_time.get("content") or "").strip() if m_time else ""
 
     if not og_desc and not og_title:
         return {}
@@ -250,11 +275,21 @@ def parse_social_opengraph_html(html_text: str, final_url: str, platform: str) -
 def _enrich_single_url_sync(url: str, platform: str) -> dict[str, str]:
     """Fetch public HTML with primp Chrome TLS & extract OpenGraph via Scrapling (no gate bypass)."""
     try:
-        client = primp.Client(impersonate="chrome", timeout=5.5, follow_redirects=True)
-        resp = client.get(url)
-        if resp.status_code != 200 or not resp.text:
+        if primp is not None:
+            client = primp.Client(impersonate="chrome", timeout=5.5, follow_redirects=True)
+            resp = client.get(url)
+            status, body, final_url = resp.status_code, resp.text, str(resp.url)
+        else:  # pragma: no cover - fallback when primp isn't installed
+            resp_h = httpx.get(
+                url,
+                headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"},
+                follow_redirects=True,
+                timeout=5.5,
+            )
+            status, body, final_url = resp_h.status_code, resp_h.text, str(resp_h.url)
+        if status != 200 or not body:
             return {}
-        return parse_social_opengraph_html(resp.text, str(resp.url), platform)
+        return parse_social_opengraph_html(body, final_url, platform)
     except Exception:
         return {}
 
