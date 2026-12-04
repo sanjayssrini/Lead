@@ -27,9 +27,11 @@ from backend.discovery_engine import (
 from backend.intelligence import (
     SOUTH_INDIA_STATES,
     STATE_LOCATION_SIGNALS,
+    _word_hit,
     analyze_lead,
     customer_meta_key,
     get_customer_smart_meta_map,
+    is_non_buyer_or_seller,
     save_customer_smart_meta_map,
 )
 from backend.models import ActivityLog, AppSetting, Customer, Product, ScrapeRun, SeenPost, SeenUser
@@ -208,50 +210,51 @@ def _is_within_age_limit(dt: Optional[datetime], max_age_days: int = 14) -> bool
 
 
 def _is_relevant_social_buyer_text(text: str, extra_terms: Optional[list[str]] = None) -> bool:
-    """Filter out spam/ads/foreign noise while supporting ALL Herbalife nutrition, skin, energy & fitness needs."""
-    if not text or len(text.strip()) < 20:
+    """Reject buddy/real-estate/seller spam and detect genuine nutrition, wellness & symptom seekers."""
+    if not text or len(text.strip()) < 18:
         return False
-    if re.search(r"[\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]", text):
+    if re.search(r"[\u0400-\u04ff\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]", text):
         return False
     low = f" {text.lower()} "
     if sum(1 for tok in (" yang ", " enak ", " bikin ", " itu ", " bgt ", " dong ") if tok in low) >= 1:
         return False
-
-    reject_phrases = (
-        "followers ·", "followers,", "talking about this", "price index", "best price in india",
-        "top 5 ", "top 7 ", "top 10 ", "brands compared", "shop now", "order now",
-        "dm to order", "link in bio", "use code", "discount code", "free shipping",
-        "% off", "hidden gem", "comment coach", "comment \"coach\"", "is now live",
-        "program is now live", "quick-commerce", "80-90%", "dairy superpower",
-        "our wide selection", "discover conversations", "sebi", "research analyst",
-        "stock", "nifty", "shareholder", "become an associate", "work from home income",
+    if is_non_buyer_or_seller(text):
+        return False
+    article_or_shop_noise = (
+        "persistent cough", "night sweats", "blood in sputum", "watch out for symptoms",
+        "unexplained weight loss", "reduce breast size", "myntra", "zudio", "savana",
+        "where do y'all shop", "tired of shopping",
     )
-    if any(rp in low for rp in reject_phrases):
+    if any(tok in low for tok in article_or_shop_noise):
         return False
 
-    wellness_cues = [
-        "protein", "whey", "creatine", "workout", "gym", "fitness", "dumbbell",
-        "kettlebell", "treadmill", "pre-workout", "preworkout", "supplement",
-        "weight loss", "fat loss", "belly fat", "inch loss", "herbalife", "formula 1",
-        "afresh", "aloe", "acidity", "bloating", "constipation", "collagen", "skin booster",
-        "skin glow", "bridal", "joint pain", "knee pain", "cholesterol", "omega",
-        "calcium", "pcod", "pcos", "postpartum", "energy", "fatigue", "chai", "tea",
-        "hydration", "electrolyte", "bands", "running", "yoga", "pilates", "muscle",
-        "dinoshake", "kids nutrition", "nutrition", "diet", "shake", "health",
+    nutrition_cues = [
+        "protein", "whey", "creatine", "supplement", "weight loss", "fat loss",
+        "belly fat", "lose weight", "inch loss", "herbalife", "formula 1", "afresh",
+        "aloe", "acidity", "bloating", "bloat", "constipation", "collagen",
+        "skin booster", "skin glow", "dull skin", "hair fall", "hairfall",
+        "bridal", "joint pain", "knee pain", "cholesterol", "omega", "calcium",
+        "vitamin d", "pcod", "pcos", "postpartum", "energy", "fatigue",
+        "feeling tired", "always tired", "tired all day", "very tired",
+        "chai", "hydration", "electrolyte", "cramps", "dinoshake", "kids nutrition",
+        "nutrition", "nutritionist", "dietitian", "dietician", "diet plan", "diet",
+        "shake", "meal replacement", "gut health", "metabolism", "glp-1", "immunity",
+        "adjustable bench", "dumbbell", "kettlebell", "treadmill",
     ]
     for et in extra_terms or []:
         tok = et.strip().lower()
-        if len(tok) >= 3 and tok not in wellness_cues:
-            wellness_cues.append(tok)
+        if len(tok) >= 3 and tok not in nutrition_cues and tok not in ("gym", "workout", "fitness"):
+            nutrition_cues.append(tok)
 
-    if not any(wc in low for wc in wellness_cues):
+    if not any(_word_hit(low, wc) for wc in nutrition_cues):
         return False
 
     buyer_cues = (
         "?", "suggest", "recommend", "looking for", "which ", "anyone ", "worth ",
         "should i", "need ", "help", "started", "switched from", "under ", "budget",
-        "good ", "home workout", "home gym", "how to reduce", "how to lose",
-        "new member", "advice", "tried", "review", "please share", "amma", "parents",
+        "good ", "how to reduce", "how to lose", "advice", "tried", "review",
+        "please share", "amma", "parents", "for my mom", "for my mother",
+        "considering", "struggling", "suffering", "unable to", "facing", "tips",
     )
     return any(bc in low for bc in buyer_cues)
 
@@ -425,6 +428,7 @@ def ingest_candidates(
             post_created_at=post_created_at,
             source_hint=source_hint,
             target_states=target_states,
+            query_verified_region=str(raw.get("query_verified_region") or ""),
         )
 
         # Strict South India geo-gate for live searches
@@ -825,34 +829,36 @@ async def _scrape_reddit_async(
     custom_subreddits: Optional[list[str]] = None,
     search_all: bool = True,
     max_age_days: int = 14,
+    search_sem: Optional[asyncio.Semaphore] = None,
 ) -> tuple[list[dict[str, Any]], str]:
-    """Fetch fresh Reddit posts strictly aligned with chosen South India states & user keywords."""
+    """Fetch fresh Reddit buyer leads via OAuth (if set), paced Arctic Shift sweeps, & Yahoo RRF."""
     chosen_states = [s for s in (target_states or SOUTH_INDIA_STATES) if s in STATE_SUBREDDITS] or list(SOUTH_INDIA_STATES)
     state_subs: list[str] = []
-    for st in chosen_states:
-        state_subs.extend(STATE_SUBREDDITS[st][:2])
+    for idx in (0, 1):
+        for st in chosen_states:
+            if idx < len(STATE_SUBREDDITS[st]):
+                state_subs.append(STATE_SUBREDDITS[st][idx])
 
-    subs: list[str] = []
-    raw_pool = list(state_subs) + list(custom_subreddits or []) + list(INDIAN_WELLNESS_SUBREDDITS)
-    for raw_sub in raw_pool:
+    city_subs: list[str] = []
+    for raw_sub in list(state_subs) + list(custom_subreddits or []):
         cleaned = normalize_subreddit(raw_sub)
-        if cleaned and cleaned.lower() not in {s.lower() for s in subs}:
-            subs.append(cleaned)
+        if cleaned and cleaned.lower() not in {s.lower() for s in city_subs}:
+            city_subs.append(cleaned)
 
     terms = _clean_keyword_terms(keywords)
     after_epoch = int((datetime.now(timezone.utc) - timedelta(days=max_age_days)).timestamp())
     known_post_ids = set(db.scalars(select(SeenPost.external_post_id).where(SeenPost.platform == "reddit")).all())
     items: list[dict[str, Any]] = []
     seen_ids: set[str] = set()
+    arctic_sem = asyncio.Semaphore(4)
 
     try:
         async with httpx.AsyncClient(
-            timeout=6.5,
-            headers={"User-Agent": "StrideDesk-SouthIndia-Scout/3.0"},
+            timeout=12.0,
+            headers={"User-Agent": "StrideDesk-SouthIndia-Scout/3.1"},
         ) as client:
-            # 1. Optional Reddit OAuth when configured
             if client_id and client_secret:
-                oauth_headers = {"User-Agent": "python:stridedesk:v3.0 (by /u/stridedesk_app)"}
+                oauth_headers = {"User-Agent": "python:stridedesk:v3.1 (by /u/stridedesk_app)"}
                 query = " OR ".join(terms[:4])
                 auth_r = await client.post(
                     "https://www.reddit.com/api/v1/access_token",
@@ -863,7 +869,7 @@ async def _scrape_reddit_async(
                 if auth_r.status_code == 200:
                     token = auth_r.json().get("access_token")
                     oauth_headers["Authorization"] = f"Bearer {token}"
-                    target_url = f"https://oauth.reddit.com/r/{'+'.join(subs[:10])}/search.json"
+                    target_url = f"https://oauth.reddit.com/r/{'+'.join(city_subs[:8])}/search.json"
                     r = await client.get(
                         target_url,
                         headers=oauth_headers,
@@ -881,6 +887,8 @@ async def _scrape_reddit_async(
                             title = (d.get("title") or "").strip()
                             body = (d.get("selftext") or "").strip()
                             text = f"{title}\n{body}".strip() if body else title
+                            if not _is_relevant_social_buyer_text(text, terms):
+                                continue
                             permalink = d.get("permalink") or ""
                             items.append(
                                 {
@@ -896,66 +904,98 @@ async def _scrape_reddit_async(
                             )
                         return items, f"Reddit OAuth (South India): {len(items)} fresh posts"
 
-            # 2. Live public JSON search + fresh Arctic Shift (no ancient cursor backtracking!)
-            kw_or = " OR ".join(f'"{t}"' if " " in t else t for t in terms[:5])
-
-            async def _fetch_sub_fresh(sub: str) -> list[dict[str, Any]]:
-                out: list[dict[str, Any]] = []
-                # Live Reddit JSON keyword search sorted newest first
-                for url, params in [
-                    (f"https://www.reddit.com/r/{sub}/search.json", {"q": kw_or, "restrict_sr": "1", "sort": "new", "t": "month", "limit": 15}),
-                    ("https://arctic-shift.photon-reddit.com/api/posts/search", {"subreddit": sub, "after": after_epoch, "sort": "desc", "limit": 15}),
-                ]:
-                    try:
-                        resp = await client.get(url, params=params, follow_redirects=True)
-                        if resp.status_code != 200:
-                            continue
-                        raw_json = resp.json()
-                        rows = (
-                            [c.get("data") or {} for c in raw_json.get("data", {}).get("children", [])]
-                            if isinstance(raw_json.get("data"), dict)
-                            else (raw_json.get("data") or [])
-                        )
-                        for d in rows:
-                            author = d.get("author") or ""
-                            pid = str(d.get("id") or "")
-                            utc = float(d.get("created_utc") or 0)
-                            if not author or author in ("[deleted]", "AutoModerator") or "modteam" in author.lower():
-                                continue
-                            if not pid or pid in known_post_ids or (utc and utc < after_epoch):
-                                continue
-                            title = (d.get("title") or "").strip()
-                            body = (d.get("selftext") or "").strip()
-                            text = f"{title}\n{body}".strip() if body else title
-                            if not _is_relevant_social_buyer_text(text, terms):
-                                continue
-                            permalink = d.get("permalink") or f"/r/{sub}/comments/{pid}/"
-                            out.append(
-                                {
-                                    "platform": "reddit",
-                                    "username": author,
-                                    "display_name": f"u/{author} (r/{sub})",
-                                    "profile_url": f"https://www.reddit.com/user/{author}",
-                                    "external_post_id": pid,
-                                    "post_url": f"https://www.reddit.com{permalink}",
-                                    "post_text": text,
-                                    "post_created_at": utc if utc else None,
-                                }
-                            )
-                    except Exception:
+            def _extract_arctic_rows(raw_rows: list[dict[str, Any]], fallback_sub: str) -> list[dict[str, Any]]:
+                parsed_out: list[dict[str, Any]] = []
+                for d in raw_rows:
+                    author = str(d.get("author") or "").strip()
+                    pid = str(d.get("id") or "").strip()
+                    utc = float(d.get("created_utc") or 0)
+                    if not author or author in ("[deleted]", "AutoModerator") or "modteam" in author.lower():
                         continue
-                return out
+                    if not pid or pid in known_post_ids or (utc and utc < after_epoch):
+                        continue
+                    title = str(d.get("title") or "").strip()
+                    body = str(d.get("selftext") or d.get("body") or "").strip()
+                    text = f"{title}\n{body}".strip() if body else title
+                    if not _is_relevant_social_buyer_text(text, terms):
+                        continue
+                    sub_label = str(d.get("subreddit") or fallback_sub)
+                    permalink = str(d.get("permalink") or f"/r/{sub_label}/comments/{pid}/")
+                    parsed_out.append(
+                        {
+                            "platform": "reddit",
+                            "username": author,
+                            "display_name": f"u/{author} (r/{sub_label})",
+                            "profile_url": f"https://www.reddit.com/user/{author}",
+                            "external_post_id": pid,
+                            "post_url": f"https://www.reddit.com{permalink}",
+                            "post_text": text,
+                            "post_created_at": utc if utc else None,
+                        }
+                    )
+                return parsed_out
 
-            batches = await asyncio.gather(*[_fetch_sub_fresh(s) for s in subs[:10]])
-            for sub_items in batches:
-                for it in sub_items:
+            async def _fetch_arctic(endpoint: str, params: dict[str, Any], label: str) -> list[dict[str, Any]]:
+                async with arctic_sem:
+                    try:
+                        resp = await client.get(
+                            f"https://arctic-shift.photon-reddit.com/api/{endpoint}/search",
+                            params=params,
+                            follow_redirects=True,
+                        )
+                        await asyncio.sleep(0.05)
+                        if resp.status_code != 200:
+                            return []
+                        rows = (resp.json() or {}).get("data") or []
+                        return _extract_arctic_rows(rows, label)
+                    except Exception:
+                        return []
+
+            arctic_tasks = [
+                _fetch_arctic("posts", {"subreddit": sub, "after": after_epoch, "sort": "desc", "limit": 75}, sub)
+                for sub in city_subs[:8]
+            ]
+            if search_all:
+                for w_sub, w_lim in (("indianfitness", 80), ("Fitness_India", 80), ("IndianSkincareAddicts", 60)):
+                    arctic_tasks.append(
+                        _fetch_arctic(
+                            "posts",
+                            {"subreddit": w_sub, "after": after_epoch, "sort": "desc", "limit": w_lim},
+                            w_sub,
+                        )
+                    )
+
+            arctic_coro = asyncio.gather(*arctic_tasks, return_exceptions=True)
+            web_coro = _discover_platform_via_framework(
+                "reddit",
+                client,
+                search_sem or asyncio.Semaphore(3),
+                keywords,
+                limit,
+                chosen_states,
+                page_offset=1,
+                max_age_days=max_age_days,
+                search_sem=search_sem,
+            )
+            batches, web_res = await asyncio.gather(arctic_coro, web_coro, return_exceptions=True)
+            if isinstance(batches, list):
+                for batch in batches:
+                    if not isinstance(batch, list):
+                        continue
+                    for it in batch:
+                        if it["external_post_id"] not in seen_ids:
+                            seen_ids.add(it["external_post_id"])
+                            items.append(it)
+            if isinstance(web_res, tuple):
+                web_rows, _ = web_res
+                for it in web_rows:
                     if it["external_post_id"] not in seen_ids:
                         seen_ids.add(it["external_post_id"])
                         items.append(it)
     except Exception as exc:
-        return items, f"Reddit notice: {exc}"
+        return items, f"Reddit notice: {str(exc) or type(exc).__name__}"
 
-    return items, f"Reddit (South India fresh <={max_age_days}d): {len(items)} posts"
+    return items, f"Reddit (South India ArcticShift+Web <={max_age_days}d): {len(items)} buyer leads"
 
 
 async def _discover_platform_via_framework(
@@ -967,8 +1007,9 @@ async def _discover_platform_via_framework(
     target_states: Optional[list[str]] = None,
     page_offset: int = 1,
     max_age_days: int = 14,
+    search_sem: Optional[asyncio.Semaphore] = None,
 ) -> tuple[list[dict[str, Any]], str]:
-    """Run RAG-Fusion + multi-engine ddgs search + Cormack/Clarke RRF + Scrapling enrichment."""
+    """Run RAG-Fusion + paced multi-engine search + Cormack/Clarke RRF + Scrapling enrichment."""
     terms = _clean_keyword_terms(keywords)
     chosen_states = [s for s in (target_states or SOUTH_INDIA_STATES) if s in STATE_QUERY_ANCHORS] or list(SOUTH_INDIA_STATES)
     queries = build_rag_fusion_queries(
@@ -989,14 +1030,22 @@ async def _discover_platform_via_framework(
         timelimit=timelimit,
         canonicalize_fn=canonicalize_url,
         fallback_search_fn=_fallback_fn,
-        max_per_query=max(6, min(12, limit)),
+        max_per_query=max(7, min(12, limit)),
         enrich_opengraph=(platform in ("instagram", "threads")),
-        max_enrich=min(8, max(4, limit)),
+        max_enrich=min(4, max(3, limit)),
+        search_sem=search_sem,
+        page_offset=page_offset,
+        http_client=client,
+        state_anchors=STATE_QUERY_ANCHORS,
     )
 
     items: list[dict[str, Any]] = []
     seen_ids: set[str] = set()
-    store_tokens = ("sups", "supplement", "nutrition", "store", "shop", "mart", "pharma", "official", "deals", "talks", "clinic")
+    store_tokens = (
+        "sups", "supplement", "nutrition", "store", "shop", "mart", "pharma", "official",
+        "deals", "talks", "clinic", "coaching", "hospital", "aesthetic", "dermat", "studio",
+        "salon", "academy", "wellness", "physio",
+    )
     ig_reserved = {"p", "reel", "reels", "explore", "popular", "accounts", "stories", "tv", "tags", "about", "directory"}
     fb_reserved = {"groups", "share", "watch", "marketplace", "events", "pages", "hashtag", "login", "help", "policies"}
 
@@ -1014,7 +1063,35 @@ async def _discover_platform_via_framework(
             x for x in (str(cand.get("enriched_date") or ""), body, str(cand.get("fallback_date_hint") or "")) if x
         )
 
-        if platform == "x":
+        if platform == "reddit":
+            m_red = re.search(r"reddit\.com/r/([A-Za-z0-9_]+)/comments/([A-Za-z0-9]+)/([^/]*)", real)
+            if not m_red:
+                continue
+            sub_name, pid, slug = m_red.group(1), m_red.group(2), m_red.group(3)
+            dt = _parse_any_datetime(raw_date_hint)
+            if dt and not _is_within_age_limit(dt, max_age_days):
+                continue
+            combined_red = f"{title} {clean_text}"
+            if not _is_relevant_social_buyer_text(combined_red, terms):
+                continue
+            if pid in seen_ids:
+                continue
+            seen_ids.add(pid)
+            uname = f"r_{sub_name}_{pid}"
+            items.append(
+                {
+                    "platform": "reddit",
+                    "username": uname,
+                    "display_name": f"r/{sub_name} · {slug.replace('_', ' ')[:36]}",
+                    "profile_url": real,
+                    "external_post_id": pid,
+                    "post_url": real,
+                    "post_text": combined_red,
+                    "post_created_at": dt.isoformat() if dt else "",
+                    "query_verified_region": str(cand.get("query_state") or ""),
+                }
+            )
+        elif platform == "x":
             m = re.match(r"https?://(?:x|twitter)\.com/([A-Za-z0-9_]+)/status/(\d+)", real)
             if not m:
                 continue
@@ -1039,6 +1116,7 @@ async def _discover_platform_via_framework(
                     "post_url": f"https://x.com/{handle}/status/{post_id}",
                     "post_text": clean_text,
                     "post_created_at": dt_iso,
+                    "query_verified_region": str(cand.get("query_state") or ""),
                 }
             )
         elif platform == "instagram":
@@ -1081,6 +1159,7 @@ async def _discover_platform_via_framework(
                     "post_url": real,
                     "post_text": clean_text,
                     "post_created_at": dt.isoformat() if dt else "",
+                    "query_verified_region": str(cand.get("query_state") or ""),
                 }
             )
         elif platform == "threads":
@@ -1108,6 +1187,7 @@ async def _discover_platform_via_framework(
                     "post_url": real,
                     "post_text": clean_text,
                     "post_created_at": dt.isoformat() if dt else "",
+                    "query_verified_region": str(cand.get("query_state") or ""),
                 }
             )
         elif platform == "facebook":
@@ -1128,7 +1208,7 @@ async def _discover_platform_via_framework(
                 display = handle
             else:
                 continue
-            if post_id in seen_ids:
+            if post_id in seen_ids or any(tok in handle.lower() for tok in store_tokens):
                 continue
             seen_ids.add(post_id)
             items.append(
@@ -1141,6 +1221,7 @@ async def _discover_platform_via_framework(
                     "post_url": real,
                     "post_text": clean_text,
                     "post_created_at": dt.isoformat() if dt else "",
+                    "query_verified_region": str(cand.get("query_state") or ""),
                 }
             )
 
@@ -1159,6 +1240,7 @@ async def _scrape_x_async(
     page_offset: int = 1,
     max_age_days: int = 14,
     strict_official: bool = False,
+    search_sem: Optional[asyncio.Semaphore] = None,
 ) -> tuple[list[dict[str, Any]], str]:
     terms = _clean_keyword_terms(keywords)
     token = _resolve_credential(bearer_token, "X_BEARER_TOKEN", "TWITTER_BEARER_TOKEN")
@@ -1219,7 +1301,7 @@ async def _scrape_x_async(
             if err:
                 if not strict_official:
                     fb_items, fb_msg = await _discover_platform_via_framework(
-                        "x", client, sem, keywords, limit, target_states, page_offset, max_age_days
+                        "x", client, sem, keywords, limit, target_states, page_offset, max_age_days, search_sem=search_sem
                     )
                     return fb_items, f"{err} -> fallback: {fb_msg}"
                 return [], err
@@ -1238,7 +1320,7 @@ async def _scrape_x_async(
         return [], "X API v2 skipped: add X Bearer Token (Strict Official API mode)."
 
     return await _discover_platform_via_framework(
-        "x", client, sem, keywords, limit, target_states, page_offset, max_age_days
+        "x", client, sem, keywords, limit, target_states, page_offset, max_age_days, search_sem=search_sem
     )
 
 
@@ -1256,6 +1338,7 @@ async def _scrape_instagram_async(
     max_age_days: int = 14,
     strict_official: bool = False,
     hashtag_cache: Optional[dict[str, str]] = None,
+    search_sem: Optional[asyncio.Semaphore] = None,
 ) -> tuple[list[dict[str, Any]], str]:
     terms = _clean_keyword_terms(keywords)
     ig_token = _resolve_credential(
@@ -1358,7 +1441,7 @@ async def _scrape_instagram_async(
             return rows, msg
 
     return await _discover_platform_via_framework(
-        "instagram", client, sem, keywords, limit, target_states, page_offset, max_age_days
+        "instagram", client, sem, keywords, limit, target_states, page_offset, max_age_days, search_sem=search_sem
     )
 
 
@@ -1372,6 +1455,7 @@ async def _scrape_threads_async(
     page_offset: int = 1,
     max_age_days: int = 14,
     strict_official: bool = False,
+    search_sem: Optional[asyncio.Semaphore] = None,
 ) -> tuple[list[dict[str, Any]], str]:
     terms = _clean_keyword_terms(keywords)
     token = _resolve_credential(threads_token, "THREADS_ACCESS_TOKEN")
@@ -1446,7 +1530,7 @@ async def _scrape_threads_async(
         return [], "Meta Threads API skipped: add Threads Access Token (Strict Official API mode)."
 
     return await _discover_platform_via_framework(
-        "threads", client, sem, keywords, limit, target_states, page_offset, max_age_days
+        "threads", client, sem, keywords, limit, target_states, page_offset, max_age_days, search_sem=search_sem
     )
 
 
@@ -1463,6 +1547,7 @@ async def _scrape_facebook_async(
     page_offset: int = 1,
     max_age_days: int = 14,
     strict_official: bool = False,
+    search_sem: Optional[asyncio.Semaphore] = None,
 ) -> tuple[list[dict[str, Any]], str]:
     terms = _clean_keyword_terms(keywords)
     fb_token = _resolve_credential(
@@ -1641,7 +1726,7 @@ async def _scrape_facebook_async(
             return rows, msg
 
     return await _discover_platform_via_framework(
-        "facebook", client, sem, keywords, limit, target_states, page_offset, max_age_days
+        "facebook", client, sem, keywords, limit, target_states, page_offset, max_age_days, search_sem=search_sem
     )
 
 
@@ -1723,16 +1808,17 @@ async def run_live_scrape_async(
         or str(os.environ.get("STRICT_OFFICIAL_APIS", "")).lower() in ("1", "true", "yes")
     )
     sem = asyncio.Semaphore(4)
+    search_sem = asyncio.Semaphore(4)
 
     async def _bounded(plat_name: str, coro):
         try:
-            return await asyncio.wait_for(coro, timeout=14.0)
-        except (TimeoutError, asyncio.CancelledError):
+            return await asyncio.wait_for(coro, timeout=35.0)
+        except (TimeoutError, asyncio.TimeoutError, asyncio.CancelledError):
             return [], f"{plat_name.title()} timed out cleanly."
         except Exception as exc:
-            return [], f"{plat_name.title()} notice: {exc}"
+            return [], f"{plat_name.title()} notice: {str(exc) or type(exc).__name__}"
 
-    async with httpx.AsyncClient(timeout=6.5) as shared_client:
+    async with httpx.AsyncClient(timeout=8.5) as shared_client:
         tasks = []
         for plat in norm_platforms:
             offset = int(search_offsets.get(plat, 1) or 1)
@@ -1750,6 +1836,7 @@ async def run_live_scrape_async(
                             custom_subreddits=sub_list,
                             search_all=search_all_flag,
                             max_age_days=fresh_days,
+                            search_sem=search_sem,
                         ),
                     )
                 )
@@ -1764,6 +1851,7 @@ async def run_live_scrape_async(
                             page_offset=offset,
                             max_age_days=fresh_days,
                             strict_official=strict_official,
+                            search_sem=search_sem,
                         ),
                     )
                 )
@@ -1782,6 +1870,7 @@ async def run_live_scrape_async(
                             max_age_days=fresh_days,
                             strict_official=strict_official,
                             hashtag_cache=ig_hashtag_cache,
+                            search_sem=search_sem,
                         ),
                     )
                 )
@@ -1796,6 +1885,7 @@ async def run_live_scrape_async(
                             page_offset=offset,
                             max_age_days=fresh_days,
                             strict_official=strict_official,
+                            search_sem=search_sem,
                         ),
                     )
                 )
@@ -1813,6 +1903,7 @@ async def run_live_scrape_async(
                             page_offset=offset,
                             max_age_days=fresh_days,
                             strict_official=strict_official,
+                            search_sem=search_sem,
                         ),
                     )
                 )
@@ -1856,6 +1947,7 @@ async def run_live_scrape_async(
                     post_created_at=post_dt,
                     source_hint=row_hint,
                     target_states=chosen_states,
+                    query_verified_region=str(row.get("query_verified_region") or ""),
                 )
                 if strict_south and (analysis["is_excluded_outside"] or not analysis["is_south_india"]):
                     continue

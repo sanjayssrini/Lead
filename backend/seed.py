@@ -97,7 +97,7 @@ DEFAULT_PRODUCTS = [
         "pitch": "hydrolyzed marine collagen peptides + vitamins C & B to improve skin elasticity, glow, and bridal/festive radiance",
         "keywords": [
             "skin booster", "collagen", "skin glow", "dull skin", "bridal",
-            "wedding", "hair fall", "pigmentation", "fine lines", "anti aging", "vitamin c",
+            "wedding", "hair fall", "hairfall", "hard water", "pigmentation", "fine lines", "anti aging", "vitamin c",
         ],
         "product_url": "https://www.herbalife.com/en-in",
     },

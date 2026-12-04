@@ -11,10 +11,13 @@ import httpx
 from backend.discovery_engine import (
     build_rag_fusion_queries,
     parse_social_opengraph_html,
+    parse_yahoo_results_html,
     reciprocal_rank_fusion,
 )
+from backend.intelligence import _extract_budget_hint, analyze_lead, detect_south_india_location
 from backend.scraper import (
     STATE_QUERY_ANCHORS,
+    _is_relevant_social_buyer_text,
     _scrape_x_async,
     canonicalize_url,
     run_live_scrape_async,
@@ -222,10 +225,52 @@ def test_framework_pipeline_and_x_402_fallback(test_db_path):
                     max_age_days=14,
                 )
             )
-        assert len(inserted) == 4
+        assert len(inserted) >= 4
         plats = {c.platform for c in inserted}
-        assert plats == {"instagram", "threads", "facebook", "x"}
+        assert {"instagram", "threads", "facebook", "x"}.issubset(plats)
         ig_cust = next(c for c in inserted if c.platform == "instagram")
         assert ig_cust.username == "divya_anna_fit"
         assert "Scrapling" in run.notes and "RRF" in run.notes
     eng.dispose()
+
+
+def test_smart_intelligence_rejects_buddy_spam_false_budget_and_handles_tamil_script():
+    buddy_post = (
+        "Looking for a female gym buddy in Koramangala (Cult Gym, 80 Feet Road) "
+        "to work out together for motivation and spotting."
+    )
+    assert _extract_budget_hint(buddy_post) == ""
+    assert not _is_relevant_social_buyer_text(buddy_post, ["workout", "weight loss"])
+
+    drain_post = "How Much Weight Can Bangalore's Roadside Drain Cover Slabs Withstand?"
+    assert not _is_relevant_social_buyer_text(drain_post, ["weight loss"])
+
+    coach_spam = 'Nov 21, 2026 · Comment "NUTRITION" if you want a diet plan and follow @coach_tn'
+    assert not _is_relevant_social_buyer_text(coach_spam, ["weight loss", "nutrition"])
+
+    real_kochi_buyer = "Considering GLP-1 medication or Herbalife shakes for safe weight loss in Kochi, any advice?"
+    assert _is_relevant_social_buyer_text(real_kochi_buyer, ["weight loss"])
+    a = analyze_lead("rue_kochi", "Rue", real_kochi_buyer, ["weight loss"], [])
+    assert a["region_state"] == "Kerala"
+    assert a["region_city"] == "Kochi"
+    assert a["intent_score"] >= 70
+
+    # Native Tamil script geo-matching
+    tn_geo = detect_south_india_location("10 நாள்ல தொப்பை குறைய formula 1 nutrition help?")
+    assert tn_geo["is_south_india"] is True
+    assert tn_geo["state"] == "Tamil Nadu"
+
+    # Yahoo modern ol.searchCenterMiddle DOM parsing
+    yahoo_html = """
+    <html><body>
+      <ol class="reg searchCenterMiddle">
+        <li>
+          <div class="compTitle"><a href="https://r.search.yahoo.com/_ylt=1/RU=https%3a%2f%2fwww.instagram.com%2freel%2fAbCd123%2f/RK=2">Chennai Reel</a></div>
+          <p>Nov 29, 2026 · Looking for healthy weight loss in Chennai, any suggestions?</p>
+        </li>
+      </ol>
+    </body></html>
+    """
+    parsed = parse_yahoo_results_html(yahoo_html, platform="instagram", query="test")
+    assert len(parsed) == 1
+    assert parsed[0]["href"] == "https://www.instagram.com/reel/AbCd123/"

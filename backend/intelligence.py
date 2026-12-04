@@ -47,6 +47,7 @@ STATE_LOCATION_SIGNALS: dict[str, dict[str, Any]] = {
         "state_terms": ["tamil nadu", "tamilnadu", "tamil", "pondicherry", "puducherry"],
         "subs": {"chennai", "tamilnadu", "coimbatore", "madurai", "kollywood", "tamil_nadu"},
         "dialect": ["anna", "akka", "machan", "machi", "nanba", "thalaiva", "vanakkam", "konjam", "romba", "nalla", "saapadu", "da", "bro chennai"],
+        "unicode_range": (0x0B80, 0x0BFF),
         "greeting": "Vanakkam",
     },
     "Karnataka": {
@@ -80,6 +81,7 @@ STATE_LOCATION_SIGNALS: dict[str, dict[str, Any]] = {
         "state_terms": ["karnataka", "kannada", "namma bengaluru"],
         "subs": {"bangalore", "bengaluru", "karnataka", "mysore", "mangalore", "bengaluruspeaks"},
         "dialect": ["maga", "guru", "machaa", "sakkath", "beku", "illa", "namaskara", "kelsa", "tumba", "blr"],
+        "unicode_range": (0x0C80, 0x0CFF),
         "greeting": "Namaskara",
     },
     "Kerala": {
@@ -106,6 +108,7 @@ STATE_LOCATION_SIGNALS: dict[str, dict[str, Any]] = {
         "state_terms": ["kerala", "malayalam", "mallu", "malayali"],
         "subs": {"kerala", "kochi", "trivandrum", "malayalam", "teensofkerala", "coconaad"},
         "dialect": ["cheta", "chetta", "chechi", "mwone", "mone", "adipoli", "poli", "naattil", "namaskaram", "kurachu", "njan"],
+        "unicode_range": (0x0D00, 0x0D7F),
         "greeting": "Namaskaram",
     },
     "Andhra Pradesh": {
@@ -131,6 +134,7 @@ STATE_LOCATION_SIGNALS: dict[str, dict[str, Any]] = {
         "state_terms": ["andhra pradesh", "andhra", "seemandhra", "rayalaseema", "telugu"],
         "subs": {"andhra_pradesh", "andhrapradesh", "visakhapatnam", "vizag", "vijayawada", "tirupati", "telugu", "ni_bondha"},
         "dialect": ["garu", "annaya", "akkaya", "tammudu", "bava", "bagundi", "kavali", "namaste", "manchi", "chala"],
+        "unicode_range": (0x0C00, 0x0C7F),
         "greeting": "Namaskaram",
     },
 }
@@ -155,11 +159,23 @@ HIGH_INTENT_PHRASES = [
     ("anyone using", 22),
     ("what should i buy", 28),
     ("worth buying", 26),
+    ("worth trying", 24),
     ("worth it", 22),
     ("need help", 18),
+    ("need advice", 22),
+    ("any advice", 20),
+    ("any suggestions", 24),
+    ("please suggest", 24),
+    ("suggest", 18),
     ("struggling with", 22),
     ("tired of", 20),
+    ("suffering from", 20),
+    ("facing", 14),
+    ("unable to lose", 24),
+    ("not losing weight", 24),
+    ("plateau", 16),
     ("switch from", 22),
+    ("considering", 18),
     ("suggestions", 22),
     ("best ", 14),
     ("where can i get", 24),
@@ -167,25 +183,50 @@ HIGH_INTENT_PHRASES = [
     ("beginner", 14),
     ("budget", 16),
     ("which one", 20),
-    ("review", 14),
     ("honest opinion", 20),
-    ("under 2", 14),
-    ("under 1", 14),
-    ("under 3", 14),
-    ("under 4", 14),
+    ("honest review", 20),
+    ("under ₹", 18),
+    ("under rs", 18),
     ("₹", 14),
     ("should i", 22),
-    ("can i", 16),
+    ("can i", 14),
     ("i need", 20),
     ("i'm looking", 24),
     ("im looking", 24),
     ("any good", 20),
     ("confused between", 22),
     ("which is better", 22),
-    ("please suggest", 22),
-    ("how to lose", 20),
-    ("how to reduce", 20),
+    ("how to lose", 22),
+    ("how to reduce", 22),
+    ("for my mom", 22),
+    ("for my mother", 22),
+    ("for my parents", 22),
 ]
+
+NON_BUYER_NOISE_PHRASES = (
+    "gym buddy", "workout buddy", "workout partner", "accountability partner",
+    "running buddy", "badminton partner", "tennis partner", "sync schedules",
+    "gym partner", "spotting", "female buddy", "train together",
+    "gym membership", "cultpass", "cult pass", "selling ticket", "race ticket",
+    "[wts]", "flatmate", "roommate", "1bhk", "2bhk", "3bhk", "renting",
+    "for rent", "apartment", "tenant", "followed me", "staring at me",
+    "harass", "stalk", "roadside drain", "cover slabs", "amazon fresh",
+    "consultancy tender", "pwd has floated", "dysp office", "kseb",
+    "revision acl surgery", "acl surgery", "commercial gym equipment",
+    "changing my name", "non-refundable deposit", "toothsi", "mandatory in clubs",
+)
+
+SELLER_CREATOR_MARKERS = (
+    "use my code", "link in bio", "dm me for coaching", "dm to order",
+    "dm me to", "shop now", "free giveaway", "discount code", "affiliate",
+    "followers ·", "followers,", "talking about this", "price index",
+    "best price in india", "top 5 ", "top 7 ", "top 10 ", "brands compared",
+    "is now live", "our wide selection", "sebi", "research analyst",
+    "stock", "distributor id", "become an associate", "work from home income",
+    "comment \"", "comment “", "save this video", "save this reel",
+    "follow @", "my client", "client transformation", "book your consultation",
+    "slots open", "how to order", "challenge day",
+)
 
 WELLNESS_SIGNALS = [
     ("formula 1", 20, "Weight Management & Meals"),
@@ -196,7 +237,9 @@ WELLNESS_SIGNALS = [
     ("collagen", 18, "Skin, Hair & Bridal Glow"),
     ("skin glow", 18, "Skin, Hair & Bridal Glow"),
     ("dull skin", 16, "Skin, Hair & Bridal Glow"),
-    ("hair fall", 15, "Skin, Hair & Bridal Glow"),
+    ("hair fall", 16, "Skin, Hair & Bridal Glow"),
+    ("hairfall", 16, "Skin, Hair & Bridal Glow"),
+    ("hard water", 12, "Skin, Hair & Bridal Glow"),
     ("herbal aloe", 20, "Digestive Wellness"),
     ("aloe", 14, "Digestive Wellness"),
     ("acidity", 18, "Digestive Wellness"),
@@ -312,6 +355,23 @@ RECIPE_OR_MEME_PENALTIES = [
 ]
 
 
+def is_non_buyer_or_seller(text: str) -> bool:
+    """Reject social meetup/buddy requests, real-estate/civic chatter, and coach/promo posts."""
+    low = f" {(text or '').lower()} "
+    if any(np in low for np in NON_BUYER_NOISE_PHRASES):
+        return True
+    if any(sm in low for sm in SELLER_CREATOR_MARKERS):
+        return True
+    # Reject fitness-equipment commercial inquiries unless they also mention nutrition/shakes
+    if ("gym" in low or "workout" in low) and any(
+        bad in low for bad in ("buddy", "partner", "membership", "equipment", "near me", "best gym", "good gym", "fees", "trainer")
+    ) and not any(
+        nut in low for nut in ("protein", "shake", "weight loss", "fat loss", "herbalife", "afresh", "aloe", "nutrition", "supplement", "diet", "pcos")
+    ):
+        return True
+    return False
+
+
 def _word_hit(text_lower: str, phrase: str) -> bool:
     escaped = re.escape(phrase.lower())
     return bool(re.search(rf"(?<![a-z0-9]){escaped}(?![a-z0-9])", text_lower))
@@ -365,6 +425,11 @@ def detect_south_india_location(
                 pts += 12
                 if d_tok not in state_dialects:
                     state_dialects.append(d_tok)
+
+        u_start, u_end = cfg.get("unicode_range", (0, 0))
+        if u_start and u_end and any(u_start <= ord(ch) <= u_end for ch in combined):
+            pts += 32
+            state_signals.append(f"{state} native script")
 
         if pts > best_score:
             best_score = pts
@@ -425,11 +490,28 @@ def _extract_first_name(display_name: str, username: str) -> str:
 
 
 def _extract_budget_hint(post_text: str) -> str:
-    m = re.search(r"(?:under|below|within|around|on)\s*(?:₹|rs\.?|inr)?\s*\d[\d,]*", post_text, re.I)
-    if m:
-        return m.group(0).strip()
-    m2 = re.search(r"₹\s*\d[\d,]*", post_text)
-    return m2.group(0).strip() if m2 else ""
+    # Only extract realistic rupee/currency budgets (never street numbers like "on 80 Feet Road")
+    m_curr = re.search(
+        r"(?:(?:under|below|within|around|budget|max)\s+)?(?:₹|rs\.?|inr)\s*\d[\d,]*(?:\s*k)?",
+        post_text,
+        re.I,
+    )
+    if m_curr:
+        return m_curr.group(0).strip()
+    m_word = re.search(
+        r"(?:under|below|within|budget|spend)\s+(\d[\d,]*)(?:\s*(k|rupees))?\b",
+        post_text,
+        re.I,
+    )
+    if m_word:
+        raw_full = m_word.group(0).strip()
+        num_val = int(m_word.group(1).replace(",", ""))
+        has_k = bool(m_word.group(2))
+        tail = post_text[m_word.end() : m_word.end() + 18].lower()
+        non_money_units = ("day", "week", "month", "year", "hr", "hour", "min", "kg", "gm", "g ", "ft", "feet", "km", "k ")
+        if not any(tail.lstrip().startswith(u) for u in non_money_units) and (has_k or num_val >= 250):
+            return raw_full
+    return ""
 
 
 def _extract_competitors(post_text: str) -> list[str]:
@@ -694,6 +776,7 @@ def analyze_lead(
     post_created_at: Optional[datetime] = None,
     source_hint: str = "",
     target_states: Optional[list[str]] = None,
+    query_verified_region: str = "",
 ) -> dict[str, Any]:
     """Deep buyer qualification: South India geo-NLP, life-event & Herbalife matching, urgency decay, and DMs."""
     text_lower = (post_text or "").lower()
@@ -741,6 +824,16 @@ def analyze_lead(
         source_hint=source_hint,
         target_states=target_states,
     )
+    if not geo["is_south_india"] and not geo["is_excluded_outside"] and query_verified_region:
+        allowed = list(target_states) if target_states else list(SOUTH_INDIA_STATES)
+        if query_verified_region in allowed:
+            geo = {
+                **geo,
+                "is_south_india": True,
+                "state": query_verified_region,
+                "signals": [f"Matched {query_verified_region} query"],
+                "confidence": 55,
+            }
     if geo["is_south_india"]:
         score += 10
         if geo["dialect_cues"]:
@@ -751,7 +844,9 @@ def analyze_lead(
     fresh_boost, freshness_badge = _compute_golden_window_boost(post_created_at)
     score += fresh_boost
 
-    is_spam = False
+    is_spam = is_non_buyer_or_seller(post_text)
+    if is_spam:
+        score -= 55
     for spam_phrase, penalty in SPAM_PENALTIES:
         if spam_phrase in text_lower:
             score -= penalty
@@ -771,20 +866,20 @@ def analyze_lead(
     if any(ap in text_lower for ap in advisor_phrases) and "?" not in post_text and buying_signal_hits == 0:
         score -= 26
 
-    has_wellness_context = any(
-        w in text_lower
-        for w in (
-            "workout", "gym", "lift", "run", "running", "fitness", "exercise", "training",
-            "muscle", "weight", "belly", "inch loss", "cardio", "pilates", "yoga",
-            "herbalife", "formula 1", "afresh", "aloe", "collagen", "skin booster",
-            "joint", "knee", "acidity", "bloat", "bloating", "constipation", "cholesterol",
-            "pcod", "pcos", "postpartum", "chai", "fatigue", "tired", "hydration",
-            "electrolyte", "protein", "whey", "creatine", "supplement", "nutrition",
-            "diet", "meal", "dinoshake", "kids nutrition", "omega", "calcium",
-        )
+    nutrition_product_cues = (
+        "weight loss", "fat loss", "belly fat", "lose weight", "inch loss",
+        "herbalife", "formula 1", "afresh", "aloe", "collagen", "skin booster",
+        "skin glow", "dull skin", "hair fall", "hairfall", "joint pain", "knee pain",
+        "acidity", "bloating", "bloat", "constipation", "gut health", "cholesterol",
+        "pcod", "pcos", "postpartum", "3pm", "chai", "fatigue", "tired", "hydration",
+        "electrolyte", "cramps", "protein", "whey", "creatine", "supplement",
+        "nutrition", "nutritionist", "dietitian", "dietician", "diet plan",
+        "meal replacement", "shake", "dinoshake", "kids nutrition", "omega",
+        "calcium", "vitamin d", "glp-1", "weight management", "metabolism",
     )
+    has_wellness_context = any(_word_hit(text_lower, w) for w in nutrition_product_cues)
     if not has_wellness_context:
-        score -= 22
+        score -= 45
 
     has_first_person_or_q = "?" in post_text or any(
         p in text_lower for p in (" i ", "i'm", "im ", "my ", "anyone", "looking for", "recommend", "help", "suggestions", "amma", "appa", "parents")
