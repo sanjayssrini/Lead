@@ -347,6 +347,8 @@ export function App() {
       await refreshAll();
       if (res.run.inserted_new > 0) {
         showToast(`Found ${res.run.inserted_new} fresh South India buyers!`);
+      } else if (res.run.notes) {
+        showToast(res.run.notes.split(" | ")[0] || "Checked TN, KA, KL & AP—try adding more topics or check API settings.");
       } else {
         showToast("Checked TN, KA, KL & AP—try adding more topics or relaxing freshness days!");
       }
@@ -633,6 +635,12 @@ export function App() {
                   </div>
                 )}
               </div>
+
+              {dashboard?.last_run?.notes && (
+                <div style={{ fontSize: 11.5, color: "var(--ink-muted)", borderTop: "1px dashed var(--border)", paddingTop: 6 }}>
+                  <strong>Last Connector Run:</strong> {dashboard.last_run.notes}
+                </div>
+              )}
             </div>
 
             {scouting ? (

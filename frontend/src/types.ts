@@ -158,12 +158,15 @@ export interface SettingsConfig {
   llm_provider: "local" | "xai" | "gemini" | "openai";
   llm_api_key: string;
   llm_model: string;
+  strict_official_apis: boolean;
   x_bearer_token: string;
   reddit_client_id: string;
   reddit_client_secret: string;
   threads_access_token: string;
   instagram_access_token: string;
   instagram_user_id: string;
+  facebook_access_token: string;
+  facebook_page_ids: string[];
   apify_token: string;
   apify_dataset_ids: string[];
 }

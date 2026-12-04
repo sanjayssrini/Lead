@@ -262,11 +262,14 @@ class SettingsPayload(BaseModel):
     llm_provider: Literal["local", "xai", "gemini", "openai"] = "local"
     llm_api_key: str = ""
     llm_model: str = ""
+    strict_official_apis: bool = False
     x_bearer_token: str = ""
     reddit_client_id: str = ""
     reddit_client_secret: str = ""
     threads_access_token: str = ""
     instagram_access_token: str = ""
     instagram_user_id: str = ""
+    facebook_access_token: str = ""
+    facebook_page_ids: list[str] = Field(default_factory=list)
     apify_token: str = ""
     apify_dataset_ids: list[str] = Field(default_factory=list)

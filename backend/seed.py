@@ -242,12 +242,15 @@ DEFAULT_SETTINGS = {
     "llm_provider": "local",
     "llm_api_key": "",
     "llm_model": "",
+    "strict_official_apis": False,
     "x_bearer_token": "",
     "reddit_client_id": "",
     "reddit_client_secret": "",
     "threads_access_token": "",
     "instagram_access_token": "",
     "instagram_user_id": "",
+    "facebook_access_token": "",
+    "facebook_page_ids": [],
     "apify_token": "",
     "apify_dataset_ids": [],
 }
@@ -392,6 +395,10 @@ def ensure_defaults(db: Session) -> dict:
         if "dialect_boost" not in loaded:
             merged["dialect_boost"] = True
             changed = True
+        for key in ("strict_official_apis", "facebook_access_token", "facebook_page_ids"):
+            if key not in loaded:
+                merged[key] = DEFAULT_SETTINGS[key]
+                changed = True
         if changed:
             setting_row.value_json = json.dumps(merged)
             db.commit()

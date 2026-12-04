@@ -31,6 +31,7 @@ export const SettingsHub: React.FC<SettingsHubProps> = ({
   const [form, setForm] = useState<SettingsConfig | null>(settings);
   const [keywordsText, setKeywordsText] = useState("");
   const [newCommunity, setNewCommunity] = useState("");
+  const [newFbPage, setNewFbPage] = useState("");
   const [apifyIdsText, setApifyIdsText] = useState("");
   const [ledger, setLedger] = useState<DedupeLedger | null>(null);
 
@@ -131,6 +132,37 @@ export const SettingsHub: React.FC<SettingsHubProps> = ({
     const updated = {
       ...form,
       reddit_subreddits: (form.reddit_subreddits || []).filter((s) => s !== sub),
+    };
+    setForm(updated);
+    const saved = await api.saveSettings(updated);
+    onSettingsUpdated(saved);
+  };
+
+  const addFbPage = async () => {
+    if (!form) return;
+    let clean = newFbPage.trim();
+    if (!clean) return;
+    if (clean.toLowerCase().includes("facebook.com/")) {
+      const m = clean.match(/facebook\.com\/([^/?#]+)/i);
+      clean = m?.[1] || clean;
+    }
+    clean = clean.replace(/^@/, "").trim();
+    if (!clean) return;
+    const curr = form.facebook_page_ids || [];
+    if (!curr.some((p) => p.toLowerCase() === clean.toLowerCase())) {
+      const updated = { ...form, facebook_page_ids: [...curr, clean] };
+      setForm(updated);
+      const saved = await api.saveSettings(updated);
+      onSettingsUpdated(saved);
+    }
+    setNewFbPage("");
+  };
+
+  const removeFbPage = async (pageId: string) => {
+    if (!form) return;
+    const updated = {
+      ...form,
+      facebook_page_ids: (form.facebook_page_ids || []).filter((p) => p !== pageId),
     };
     setForm(updated);
     const saved = await api.saveSettings(updated);
@@ -422,6 +454,134 @@ export const SettingsHub: React.FC<SettingsHubProps> = ({
           </div>
 
           <div className="panel">
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8, marginBottom: 6 }}>
+              <h3 style={{ margin: 0 }}>Official Meta &amp; X APIs</h3>
+              <label style={{ fontSize: 12.5, display: "inline-flex", gap: 6, cursor: "pointer", fontWeight: 600 }}>
+                <input
+                  type="checkbox"
+                  checked={Boolean(form.strict_official_apis)}
+                  onChange={(e) => setForm({ ...form, strict_official_apis: e.target.checked })}
+                />
+                Strict Official APIs Only (no web-search fallback)
+              </label>
+            </div>
+            <p style={{ margin: "0 0 12px", fontSize: 13, color: "var(--ink-secondary)", lineHeight: 1.5 }}>
+              Whenever tokens are saved below, StrideDesk queries official <strong>X API v2</strong>, <strong>Meta Threads Keyword Search API</strong>, <strong>Instagram Graph API v22.0</strong>, and <strong>Facebook Graph API v22.0</strong> directly. Leave Strict mode OFF if you still want public web fallback when a token isn&apos;t entered yet.
+            </p>
+
+            <div className="form-grid">
+              <div className="field">
+                <label>X API v2 Bearer Token</label>
+                <input
+                  type="password"
+                  value={form.x_bearer_token}
+                  placeholder="AAAA... (api.x.com/2/tweets/search/recent)"
+                  onChange={(e) => setForm({ ...form, x_bearer_token: e.target.value })}
+                />
+              </div>
+              <div className="field">
+                <label>Meta Threads Access Token</label>
+                <input
+                  type="password"
+                  value={form.threads_access_token}
+                  placeholder="THQ... (graph.threads.net/v1.0/keyword_search)"
+                  onChange={(e) => setForm({ ...form, threads_access_token: e.target.value })}
+                />
+              </div>
+              <div className="field">
+                <label>Instagram Graph Access Token</label>
+                <input
+                  type="password"
+                  value={form.instagram_access_token}
+                  placeholder="EAAG... (ig_hashtag_search)"
+                  onChange={(e) => setForm({ ...form, instagram_access_token: e.target.value })}
+                />
+              </div>
+              <div className="field">
+                <label>Instagram Business User ID</label>
+                <input
+                  value={form.instagram_user_id}
+                  placeholder="178414..."
+                  onChange={(e) => setForm({ ...form, instagram_user_id: e.target.value })}
+                />
+              </div>
+              <div className="field">
+                <label>Facebook / Meta Graph Access Token</label>
+                <input
+                  type="password"
+                  value={form.facebook_access_token || ""}
+                  placeholder="EAAG... (graph.facebook.com/v22.0)"
+                  onChange={(e) => setForm({ ...form, facebook_access_token: e.target.value })}
+                />
+              </div>
+            </div>
+
+            <div style={{ marginTop: 14, paddingTop: 12, borderTop: "1px solid var(--border)" }}>
+              <strong style={{ fontSize: 13 }}>Monitored South India Facebook Page IDs / Handles (Graph API v22.0)</strong>
+              <p style={{ margin: "4px 0 10px", fontSize: 12.5, color: "var(--ink-secondary)" }}>
+                Meta removed Facebook Groups API in v19.0 and blocks global user post search. Add South India fitness/nutrition Page IDs (or handles) to scan their posts &amp; buyer comments via Graph API v22.0.
+              </p>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 10 }}>
+                {(form.facebook_page_ids || []).map((pid) => (
+                  <span
+                    key={pid}
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: 5,
+                      padding: "4px 10px",
+                      borderRadius: 999,
+                      background: "var(--bg-canvas)",
+                      border: "1px solid var(--border-strong)",
+                      fontSize: 12.5,
+                    }}
+                  >
+                    {pid}
+                    <button
+                      type="button"
+                      style={{ border: "none", background: "transparent", cursor: "pointer", padding: 0 }}
+                      onClick={() => removeFbPage(pid)}
+                    >
+                      <X size={12} color="var(--ink-muted)" />
+                    </button>
+                  </span>
+                ))}
+              </div>
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                <input
+                  style={{
+                    flex: 1,
+                    maxWidth: 300,
+                    padding: "8px 12px",
+                    borderRadius: 999,
+                    border: "1px solid var(--border-strong)",
+                  }}
+                  placeholder="Page ID, handle, or facebook.com/PageName"
+                  value={newFbPage}
+                  onChange={(e) => setNewFbPage(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      addFbPage();
+                    }
+                  }}
+                />
+                <button type="button" className="btn btn-sm" onClick={addFbPage}>
+                  <Plus size={14} /> Add Page
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  style={{ marginLeft: "auto" }}
+                  onClick={() => handleSaveSettings()}
+                >
+                  <Save size={14} /> Save API Keys &amp; Settings
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div className="panel">
             <h3 style={{ display: "flex", alignItems: "center", gap: 8 }}>
               <Bookmark size={16} color="var(--accent)" /> Easy Chrome Button for Instagram &amp; Facebook
             </h3>
@@ -588,38 +748,7 @@ export const SettingsHub: React.FC<SettingsHubProps> = ({
                   />
                 </div>
                 <div className="field">
-                  <label>X Bearer Token</label>
-                  <input
-                    type="password"
-                    value={form.x_bearer_token}
-                    onChange={(e) => setForm({ ...form, x_bearer_token: e.target.value })}
-                  />
-                </div>
-                <div className="field">
-                  <label>Threads Access Token (graph.threads.net)</label>
-                  <input
-                    type="password"
-                    value={form.threads_access_token}
-                    onChange={(e) => setForm({ ...form, threads_access_token: e.target.value })}
-                  />
-                </div>
-                <div className="field">
-                  <label>Instagram Graph Access Token</label>
-                  <input
-                    type="password"
-                    value={form.instagram_access_token}
-                    onChange={(e) => setForm({ ...form, instagram_access_token: e.target.value })}
-                  />
-                </div>
-                <div className="field">
-                  <label>Instagram Business User ID</label>
-                  <input
-                    value={form.instagram_user_id}
-                    onChange={(e) => setForm({ ...form, instagram_user_id: e.target.value })}
-                  />
-                </div>
-                <div className="field">
-                  <label>Apify Token (IG / FB)</label>
+                  <label>Apify Token (Optional IG / FB)</label>
                   <input
                     type="password"
                     value={form.apify_token}

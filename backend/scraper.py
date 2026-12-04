@@ -7,6 +7,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import os
 import re
 from datetime import datetime, timedelta, timezone
 from itertools import zip_longest
@@ -279,11 +280,11 @@ def build_dm_url(
     plat = normalize_platform(platform)
     handle = username.lstrip("@")
     if plat == "instagram":
-        if handle.startswith("reel_") or handle.startswith("post_"):
+        if handle.startswith(("reel_", "post_", "ig_")):
             return post_url or profile_url
         return f"https://ig.me/m/{handle}"
     if plat == "facebook":
-        if handle.startswith("group_") or handle.startswith("fb_"):
+        if handle.startswith(("group_", "fb_", "page_")):
             return post_url or profile_url
         return f"https://m.me/{handle}"
     if plat == "reddit":
@@ -407,7 +408,8 @@ def ingest_candidates(
                 continue
 
         display_name = (raw.get("display_name") or username.lstrip("@")).strip()
-        source_hint = f"{display_name} {post_url}"
+        extra_hint = str(raw.get("source_hint") or "").strip()
+        source_hint = " ".join(part for part in (display_name, post_url, extra_hint) if part).strip()
         analysis = analyze_lead(
             username=username,
             display_name=display_name,
@@ -573,6 +575,160 @@ def _save_json_setting(db: Session, key: str, data: dict[str, Any]) -> None:
     else:
         row.value_json = json.dumps(data)
     db.flush()
+
+
+_META_GRAPH_BASE = "https://graph.facebook.com/v22.0"
+_THREADS_GRAPH_BASE = "https://graph.threads.net/v1.0"
+_X_RECENT_SEARCH_URL = "https://api.x.com/2/tweets/search/recent"
+_THREADS_LAUNCH_EPOCH = 1688540400
+
+
+def _resolve_credential(setting_value: Any, *env_keys: str) -> str:
+    """Resolve an API token/ID from user Settings first, then server environment variables."""
+    val = str(setting_value or "").strip()
+    if val:
+        return val
+    for env_key in env_keys:
+        env_val = str(os.environ.get(env_key, "") or "").strip()
+        if env_val:
+            return env_val
+    return ""
+
+
+def _resolve_page_ids(setting_pages: Any, *env_keys: str) -> list[str]:
+    """Normalize Facebook Page IDs or handles from settings and comma-separated env vars."""
+    raw_items: list[str] = []
+    if isinstance(setting_pages, list):
+        raw_items.extend(str(p) for p in setting_pages)
+    elif isinstance(setting_pages, str) and setting_pages.strip():
+        raw_items.extend(setting_pages.split(","))
+    for env_key in env_keys:
+        env_val = str(os.environ.get(env_key, "") or "").strip()
+        if env_val:
+            raw_items.extend(env_val.split(","))
+    cleaned: list[str] = []
+    for item in raw_items:
+        part = item.strip()
+        if not part:
+            continue
+        if "facebook.com/" in part.lower():
+            path_parts = [p for p in urlparse(part).path.split("/") if p]
+            part = path_parts[0] if path_parts else ""
+        part = part.lstrip("@").strip()
+        if part and part not in cleaned:
+            cleaned.append(part)
+    return cleaned
+
+
+def _format_meta_error(resp: httpx.Response, service_label: str) -> str:
+    """Format an actionable error message from a Meta Graph / Threads API response."""
+    detail = f"HTTP {resp.status_code}"
+    try:
+        err = (resp.json() or {}).get("error") or {}
+        msg = str(err.get("message") or "").strip()
+        code = err.get("code")
+        subcode = err.get("error_subcode")
+        code_str = f"code {code}" + (f".{subcode}" if subcode else "") if code else ""
+        if code in (190, 102):
+            hint = " (token expired or invalid — update in Settings)"
+        elif code in (10, 200, 283):
+            hint = " (requires Meta App Review permission for public content search)"
+        else:
+            hint = ""
+        parts = [p for p in (code_str, msg) if p]
+        if parts:
+            return f"{service_label} error ({': '.join(parts)}){hint}"
+    except Exception:
+        pass
+    return f"{service_label} returned {detail}"
+
+
+def _format_x_error(resp: httpx.Response) -> str:
+    """Format an actionable error message from an X API v2 response."""
+    try:
+        data = resp.json() or {}
+        err_list = data.get("errors") or []
+        detail = str(
+            data.get("detail")
+            or (err_list[0].get("message") if isinstance(err_list, list) and err_list and isinstance(err_list[0], dict) else "")
+            or data.get("title")
+            or ""
+        ).strip()
+        if resp.status_code == 401:
+            return f"X API v2 HTTP 401: Invalid or expired Bearer Token ({detail or 'Unauthorized'})."
+        if resp.status_code == 402:
+            return f"X API v2 HTTP 402: Monthly X API tier/credit limit reached ({detail or 'Payment Required'})."
+        if resp.status_code == 403:
+            return f"X API v2 HTTP 403: App tier lacks Recent Search access ({detail or 'Forbidden'})."
+        if resp.status_code == 429:
+            return "X API v2 HTTP 429: Rate limit reached — wait a few minutes and retry."
+        if detail:
+            return f"X API v2 HTTP {resp.status_code}: {detail}"
+    except Exception:
+        pass
+    return f"X API v2 returned HTTP {resp.status_code}."
+
+
+def _build_x_v2_query(
+    terms: list[str],
+    target_states: Optional[list[str]],
+    include_intent: bool = True,
+) -> str:
+    """Build an X API v2 recent search query strictly within the 512-character query cap."""
+    chosen = [s for s in (target_states or SOUTH_INDIA_STATES) if s in STATE_QUERY_ANCHORS] or list(SOUTH_INDIA_STATES)
+    anchors: list[str] = []
+    for st in chosen:
+        for city in STATE_QUERY_ANCHORS[st][:2]:
+            qcity = f'"{city}"' if " " in city else city
+            if qcity not in anchors:
+                anchors.append(qcity)
+
+    kw_tokens = [f'"{t}"' if " " in t else t for t in terms[:5]]
+    intent_clause = '(recommend OR suggest OR "looking for" OR help OR review)' if include_intent else ""
+
+    for kw_count in range(len(kw_tokens), 0, -1):
+        for anc_count in range(min(6, len(anchors)), 1, -1):
+            kw_part = f"({' OR '.join(kw_tokens[:kw_count])})"
+            anc_part = f"({' OR '.join(anchors[:anc_count])})"
+            parts = [kw_part, anc_part, "-is:retweet"]
+            if intent_clause:
+                parts.insert(1, intent_clause)
+            candidate = " ".join(parts)
+            if len(candidate) <= 512:
+                return candidate
+    return f"{kw_tokens[0]} {anchors[0]} -is:retweet"[:512]
+
+
+def _derive_ig_hashtags(
+    terms: list[str],
+    target_states: Optional[list[str]],
+    max_tags: int = 3,
+) -> list[str]:
+    """Derive high-yield Instagram hashtags without burning Meta's 30-hashtags/7-days quota."""
+    tags: list[str] = []
+    for kw in terms:
+        compact = re.sub(r"[^a-zA-Z0-9]", "", kw.lower())
+        if 3 <= len(compact) <= 24 and compact not in tags:
+            tags.append(compact)
+        for word in re.split(r"\s+", kw.lower()):
+            clean_w = re.sub(r"[^a-z0-9]", "", word)
+            if len(clean_w) >= 4 and clean_w not in tags:
+                tags.append(clean_w)
+    if "herbalifeindia" not in tags:
+        tags.append("herbalifeindia")
+
+    state_tag_map = {
+        "Tamil Nadu": "chennaifitness",
+        "Karnataka": "bangalorefitness",
+        "Kerala": "kochifitness",
+        "Andhra Pradesh": "vizagfitness",
+    }
+    chosen_states = [s for s in (target_states or SOUTH_INDIA_STATES) if s in state_tag_map] or list(SOUTH_INDIA_STATES)
+    selected: list[str] = tags[: max(1, max_tags - 1)]
+    city_tag = state_tag_map[chosen_states[0]]
+    if city_tag not in selected:
+        selected.append(city_tag)
+    return selected[:max_tags]
 
 
 async def _web_search_algos(
@@ -807,52 +963,80 @@ async def _scrape_x_async(
     target_states: Optional[list[str]] = None,
     page_offset: int = 1,
     max_age_days: int = 14,
+    strict_official: bool = False,
 ) -> tuple[list[dict[str, Any]], str]:
     state_frag = _build_state_query_fragment(target_states)
     terms = _clean_keyword_terms(keywords)
+    token = _resolve_credential(bearer_token, "X_BEARER_TOKEN", "TWITTER_BEARER_TOKEN")
 
-    if bearer_token:
-        kw_part = " OR ".join(f'"{t}"' if " " in t else t for t in terms[:5])
-        query = f"({kw_part}) (recommend OR suggest OR \"looking for\" OR help) {state_frag} -is:retweet lang:en"
-        items: list[dict[str, Any]] = []
-        try:
+    if token:
+        # X Recent Search covers up to 7 days; clamp start_time with clock-skew safety margin.
+        bounded_days = min(max(1, max_age_days), 6)
+        start_dt = datetime.now(timezone.utc) - (
+            timedelta(days=6, hours=23) if max_age_days >= 7 else timedelta(days=bounded_days)
+        )
+        start_time_iso = start_dt.strftime("%Y-%m-%dT%H:%M:%SZ")
+        req_max = max(10, min(100, limit * 2))
+
+        async def _query_x_v2(q_str: str) -> tuple[list[dict[str, Any]], Optional[str]]:
             r = await client.get(
-                "https://api.x.com/2/tweets/search/recent",
-                headers={"Authorization": f"Bearer {bearer_token}"},
+                _X_RECENT_SEARCH_URL,
+                headers={"Authorization": f"Bearer {token}"},
                 params={
-                    "query": query,
-                    "max_results": max(10, min(50, limit)),
-                    "tweet.fields": "created_at,author_id",
+                    "query": q_str,
+                    "max_results": req_max,
+                    "start_time": start_time_iso,
+                    "tweet.fields": "created_at,author_id,lang,public_metrics",
                     "expansions": "author_id",
-                    "user.fields": "username,name,profile_image_url",
+                    "user.fields": "username,name,profile_image_url,location,description",
                 },
             )
             if r.status_code != 200:
-                return [], f"X API returned HTTP {r.status_code}."
-            payload = r.json()
-            users = {u["id"]: u for u in payload.get("includes", {}).get("users", [])}
-            for tw in payload.get("data", []):
+                return [], _format_x_error(r)
+            payload = r.json() or {}
+            users = {u["id"]: u for u in payload.get("includes", {}).get("users", []) if "id" in u}
+            parsed: list[dict[str, Any]] = []
+            for tw in payload.get("data") or []:
                 u = users.get(tw.get("author_id"), {})
-                handle = u.get("username") or ""
+                handle = str(u.get("username") or "").strip()
                 if not handle:
                     continue
-                items.append(
+                user_loc = str(u.get("location") or "").strip()
+                user_bio = str(u.get("description") or "").strip()
+                parsed.append(
                     {
                         "platform": "x",
                         "username": handle,
                         "user_external_id": str(tw.get("author_id") or ""),
-                        "display_name": u.get("name") or handle,
-                        "avatar_url": u.get("profile_image_url") or "",
+                        "display_name": str(u.get("name") or handle),
+                        "avatar_url": str(u.get("profile_image_url") or ""),
                         "profile_url": f"https://x.com/{handle}",
                         "external_post_id": str(tw.get("id") or ""),
                         "post_url": f"https://x.com/{handle}/status/{tw.get('id')}",
-                        "post_text": tw.get("text") or "",
-                        "post_created_at": tw.get("created_at") or "",
+                        "post_text": str(tw.get("text") or ""),
+                        "post_created_at": str(tw.get("created_at") or ""),
+                        "source_hint": f"{user_loc} {user_bio}".strip(),
                     }
                 )
-            return items, f"X (API v2 South India): {len(items)} posts"
+            return parsed, None
+
+        try:
+            q_intent = _build_x_v2_query(terms, target_states, include_intent=True)
+            items, err = await _query_x_v2(q_intent)
+            if err:
+                return [], err
+            if not items:
+                q_broad = _build_x_v2_query(terms, target_states, include_intent=False)
+                broad_items, err2 = await _query_x_v2(q_broad)
+                if err2 and not items:
+                    return [], err2
+                items = [it for it in broad_items if _is_relevant_social_buyer_text(it["post_text"], terms)]
+            return items, f"X (Official API v2 South India): {len(items)} posts"
         except Exception as exc:
-            return [], f"X error: {exc}"
+            return [], f"X API v2 error: {exc}"
+
+    if strict_official:
+        return [], "X API v2 skipped: add X Bearer Token (Strict Official API mode)."
 
     q1 = f"site:x.com {terms[0]} (suggest OR recommend OR looking for) {state_frag}"
     q2 = f"site:x.com {terms[1] if len(terms) > 1 else terms[0]} (help OR review OR need) {state_frag}"
@@ -889,7 +1073,7 @@ async def _scrape_x_async(
                     "post_created_at": dt_iso,
                 }
             )
-    return items, f"X (South India): {len(items)} fresh posts"
+    return items, f"X (Public Web Fallback; add X Bearer Token for API v2): {len(items)} fresh posts"
 
 
 async def _scrape_instagram_async(
@@ -904,46 +1088,103 @@ async def _scrape_instagram_async(
     target_states: Optional[list[str]] = None,
     page_offset: int = 1,
     max_age_days: int = 14,
+    strict_official: bool = False,
+    hashtag_cache: Optional[dict[str, str]] = None,
 ) -> tuple[list[dict[str, Any]], str]:
     terms = _clean_keyword_terms(keywords)
-    if instagram_token and instagram_user_id:
+    ig_token = _resolve_credential(
+        instagram_token, "INSTAGRAM_ACCESS_TOKEN", "META_ACCESS_TOKEN", "FACEBOOK_ACCESS_TOKEN"
+    )
+    ig_uid = _resolve_credential(instagram_user_id, "INSTAGRAM_USER_ID")
+
+    if ig_token and ig_uid:
         items: list[dict[str, Any]] = []
-        tags = [re.sub(r"[^a-zA-Z0-9]", "", kw.lower()) for kw in terms[:2]] or ["chennaifitness", "bangalorefitness"]
+        seen_ig_ids: set[str] = set()
+        tags = _derive_ig_hashtags(terms, target_states, max_tags=3)
+        api_errors: list[str] = []
+        cache = hashtag_cache if hashtag_cache is not None else {}
+
         try:
             for tag in tags:
-                if not tag:
+                hid = cache.get(tag)
+                if not hid:
+                    hr = await client.get(
+                        f"{_META_GRAPH_BASE}/ig_hashtag_search",
+                        params={"user_id": ig_uid, "q": tag, "access_token": ig_token},
+                    )
+                    if hr.status_code != 200:
+                        api_errors.append(_format_meta_error(hr, "Instagram Graph API"))
+                        continue
+                    rows_tag = (hr.json() or {}).get("data") or []
+                    if not rows_tag:
+                        continue
+                    hid = str(rows_tag[0].get("id") or "")
+                    if hid:
+                        cache[tag] = hid
+
+                if not hid:
                     continue
-                hr = await client.get(
-                    "https://graph.facebook.com/v21.0/ig_hashtag_search",
-                    params={"user_id": instagram_user_id, "q": tag, "access_token": instagram_token},
-                )
-                if hr.status_code != 200 or not hr.json().get("data"):
-                    continue
-                hid = hr.json()["data"][0]["id"]
+
                 mr = await client.get(
-                    f"https://graph.facebook.com/v21.0/{hid}/recent_media",
-                    params={"user_id": instagram_user_id, "fields": "id,caption,permalink,timestamp", "access_token": instagram_token},
+                    f"{_META_GRAPH_BASE}/{hid}/recent_media",
+                    params={
+                        "user_id": ig_uid,
+                        "fields": "id,caption,media_type,media_url,permalink,timestamp",
+                        "limit": min(50, max(20, limit * 2)),
+                        "access_token": ig_token,
+                    },
                 )
-                if mr.status_code == 200:
-                    for row in mr.json().get("data", []):
-                        cap = row.get("caption") or ""
-                        if not _is_relevant_social_buyer_text(cap, terms):
-                            continue
-                        items.append(
-                            {
-                                "platform": "instagram",
-                                "username": f"ig_{row.get('id')}",
-                                "display_name": "Instagram Lead",
-                                "external_post_id": f"ig_{row.get('id')}",
-                                "post_url": row.get("permalink") or "",
-                                "post_text": cap,
-                                "post_created_at": row.get("timestamp") or "",
-                            }
-                        )
-            if items:
-                return items, f"Instagram Graph API: {len(items)} posts"
-        except Exception:
-            pass
+                if mr.status_code != 200:
+                    api_errors.append(_format_meta_error(mr, "Instagram Graph API"))
+                    continue
+                media_rows = list((mr.json() or {}).get("data") or [])
+                if not media_rows and max_age_days > 1:
+                    tm = await client.get(
+                        f"{_META_GRAPH_BASE}/{hid}/top_media",
+                        params={
+                            "user_id": ig_uid,
+                            "fields": "id,caption,media_type,media_url,permalink,timestamp",
+                            "limit": min(25, max(10, limit)),
+                            "access_token": ig_token,
+                        },
+                    )
+                    if tm.status_code == 200:
+                        media_rows.extend((tm.json() or {}).get("data") or [])
+
+                for row in media_rows:
+                    pid = str(row.get("id") or "").strip()
+                    if not pid or pid in seen_ig_ids:
+                        continue
+                    cap = str(row.get("caption") or "").strip()
+                    if not _is_relevant_social_buyer_text(cap, terms):
+                        continue
+                    dt = _parse_any_datetime(row.get("timestamp"))
+                    if dt and not _is_within_age_limit(dt, max_age_days):
+                        continue
+                    seen_ig_ids.add(pid)
+                    uname = str(row.get("username") or "").strip() or f"ig_{pid}"
+                    permalink = str(row.get("permalink") or "").strip()
+                    items.append(
+                        {
+                            "platform": "instagram",
+                            "username": uname,
+                            "display_name": uname if not uname.startswith("ig_") else f"Instagram Lead (#{tag})",
+                            "profile_url": permalink or f"https://www.instagram.com/{uname}/",
+                            "external_post_id": f"ig_{pid}",
+                            "post_url": permalink,
+                            "post_text": cap,
+                            "post_created_at": str(row.get("timestamp") or ""),
+                        }
+                    )
+
+            if api_errors and not items:
+                return [], api_errors[0]
+            return items, f"Instagram (Meta Graph API v22.0): {len(items)} hashtag posts"
+        except Exception as exc:
+            return [], f"Instagram Graph API error: {exc}"
+
+    if strict_official:
+        return [], "Instagram Graph API skipped: add Instagram Access Token & Business User ID (Strict Official API mode)."
 
     if apify_token and dataset_ids:
         rows, msg = await _scrape_apify_async(client, apify_token, dataset_ids, limit, filter_platform="instagram")
@@ -1015,7 +1256,7 @@ async def _scrape_instagram_async(
                     "post_created_at": dt.isoformat() if dt else "",
                 }
             )
-    return items, f"Instagram (South India): {len(items)} fresh posts"
+    return items, f"Instagram (Public Web Fallback; add Meta IG Token + ID for Graph API): {len(items)} fresh posts"
 
 
 async def _scrape_threads_async(
@@ -1027,8 +1268,80 @@ async def _scrape_threads_async(
     target_states: Optional[list[str]] = None,
     page_offset: int = 1,
     max_age_days: int = 14,
+    strict_official: bool = False,
 ) -> tuple[list[dict[str, Any]], str]:
     terms = _clean_keyword_terms(keywords)
+    token = _resolve_credential(threads_token, "THREADS_ACCESS_TOKEN")
+
+    if token:
+        chosen_states = [s for s in (target_states or SOUTH_INDIA_STATES) if s in STATE_QUERY_ANCHORS] or list(SOUTH_INDIA_STATES)
+        primary_city = STATE_QUERY_ANCHORS[chosen_states[0]][0]
+        threads_queries = [terms[0]]
+        if len(terms) > 1:
+            threads_queries.append(terms[1])
+        else:
+            threads_queries.append(f"{terms[0]} {primary_city}")
+
+        now_utc = datetime.now(timezone.utc)
+        since_epoch = max(int((now_utc - timedelta(days=max_age_days)).timestamp()), _THREADS_LAUNCH_EPOCH)
+        until_epoch = int((now_utc - timedelta(seconds=5)).timestamp())
+        items: list[dict[str, Any]] = []
+        seen_th_ids: set[str] = set()
+        api_errors: list[str] = []
+
+        try:
+            for tq in threads_queries[:2]:
+                tr = await client.get(
+                    f"{_THREADS_GRAPH_BASE}/keyword_search",
+                    params={
+                        "q": tq,
+                        "search_type": "RECENT",
+                        "search_mode": "KEYWORD",
+                        "since": since_epoch,
+                        "until": until_epoch,
+                        "limit": min(50, max(25, limit * 2)),
+                        "fields": "id,text,media_type,permalink,timestamp,username,has_replies,is_quote_post,is_reply",
+                        "access_token": token,
+                    },
+                )
+                if tr.status_code != 200:
+                    api_errors.append(_format_meta_error(tr, "Meta Threads API"))
+                    continue
+                for row in (tr.json() or {}).get("data") or []:
+                    tid = str(row.get("id") or "").strip()
+                    handle = str(row.get("username") or "").strip().lstrip("@")
+                    txt = str(row.get("text") or "").strip()
+                    if not tid or tid in seen_th_ids or not txt:
+                        continue
+                    if not _is_relevant_social_buyer_text(txt, terms):
+                        continue
+                    dt = _parse_any_datetime(row.get("timestamp"))
+                    if dt and not _is_within_age_limit(dt, max_age_days):
+                        continue
+                    seen_th_ids.add(tid)
+                    resolved_user = handle or f"th_{tid}"
+                    permalink = str(row.get("permalink") or "").strip() or f"https://www.threads.com/@{resolved_user}"
+                    items.append(
+                        {
+                            "platform": "threads",
+                            "username": resolved_user,
+                            "display_name": resolved_user,
+                            "profile_url": f"https://www.threads.com/@{resolved_user}",
+                            "external_post_id": f"th_{tid}",
+                            "post_url": permalink,
+                            "post_text": txt,
+                            "post_created_at": str(row.get("timestamp") or ""),
+                        }
+                    )
+            if api_errors and not items:
+                return [], api_errors[0]
+            return items, f"Threads (Meta Official API): {len(items)} fresh posts"
+        except Exception as exc:
+            return [], f"Meta Threads API error: {exc}"
+
+    if strict_official:
+        return [], "Meta Threads API skipped: add Threads Access Token (Strict Official API mode)."
+
     state_frag = _build_state_query_fragment(target_states)
     queries = [
         f"(site:threads.net OR site:threads.com) (recommend OR suggest OR looking) {terms[0]} {state_frag}",
@@ -1068,7 +1381,7 @@ async def _scrape_threads_async(
                     "post_created_at": dt.isoformat() if dt else "",
                 }
             )
-    return items, f"Threads (South India): {len(items)} fresh posts"
+    return items, f"Threads (Public Web Fallback; add Threads Token for Official API): {len(items)} fresh posts"
 
 
 async def _scrape_facebook_async(
@@ -1076,25 +1389,198 @@ async def _scrape_facebook_async(
     sem: asyncio.Semaphore,
     keywords: list[str],
     limit: int,
+    facebook_token: str = "",
+    page_ids: Optional[list[str]] = None,
     apify_token: str = "",
     dataset_ids: Optional[list[str]] = None,
     target_states: Optional[list[str]] = None,
     page_offset: int = 1,
     max_age_days: int = 14,
+    strict_official: bool = False,
 ) -> tuple[list[dict[str, Any]], str]:
+    terms = _clean_keyword_terms(keywords)
+    fb_token = _resolve_credential(
+        facebook_token, "FACEBOOK_ACCESS_TOKEN", "META_ACCESS_TOKEN", "INSTAGRAM_ACCESS_TOKEN"
+    )
+
+    if fb_token:
+        after_epoch = int((datetime.now(timezone.utc) - timedelta(days=max_age_days)).timestamp())
+        chosen_states = [s for s in (target_states or SOUTH_INDIA_STATES) if s in STATE_QUERY_ANCHORS] or list(SOUTH_INDIA_STATES)
+        pages_meta: dict[str, dict[str, str]] = {}
+        configured_ids = _resolve_page_ids(page_ids, "FACEBOOK_PAGE_IDS")
+        for pid in configured_ids:
+            pages_meta[pid] = {"id": pid, "name": pid, "hint": ""}
+
+        search_err = ""
+        # Discover public South India fitness/wellness Pages via /pages/search when <2 Pages configured
+        if len(pages_meta) < 2:
+            city_anchor = STATE_QUERY_ANCHORS[chosen_states[0]][0]
+            try:
+                sr = await client.get(
+                    f"{_META_GRAPH_BASE}/pages/search",
+                    params={
+                        "q": f"{city_anchor} fitness nutrition",
+                        "fields": "id,name,location,link",
+                        "limit": 5,
+                        "access_token": fb_token,
+                    },
+                )
+                if sr.status_code == 200:
+                    for pg in (sr.json() or {}).get("data") or []:
+                        pg_id = str(pg.get("id") or "").strip()
+                        if not pg_id or pg_id in pages_meta:
+                            continue
+                        loc = pg.get("location") or {}
+                        hint = f"{pg.get('name', '')} {loc.get('city', '')} {loc.get('state', '')}".strip()
+                        pages_meta[pg_id] = {
+                            "id": pg_id,
+                            "name": str(pg.get("name") or pg_id),
+                            "hint": hint,
+                        }
+                else:
+                    search_err = _format_meta_error(sr, "Facebook Graph API")
+            except Exception as exc:
+                search_err = f"Facebook Graph API error: {exc}"
+
+        if not pages_meta:
+            msg = (
+                f"{search_err}. Add Facebook Page IDs in Settings (Meta removed Groups API in v19.0)."
+                if search_err
+                else "Facebook Graph API ready: add local South India Page IDs in Settings to scan posts & comments."
+            )
+            return [], msg
+
+        items: list[dict[str, Any]] = []
+        seen_fb_ids: set[str] = set()
+        page_errors: list[str] = []
+
+        try:
+            for pid, pinfo in list(pages_meta.items())[:5]:
+                feed_resp = await client.get(
+                    f"{_META_GRAPH_BASE}/{pid}/feed",
+                    params={
+                        "fields": "id,message,created_time,permalink_url,from{id,name}",
+                        "since": after_epoch,
+                        "limit": min(25, max(10, limit * 2)),
+                        "access_token": fb_token,
+                    },
+                )
+                if feed_resp.status_code != 200:
+                    # Try /posts if /feed is restricted for this Page
+                    feed_resp = await client.get(
+                        f"{_META_GRAPH_BASE}/{pid}/posts",
+                        params={
+                            "fields": "id,message,created_time,permalink_url,from{id,name}",
+                            "since": after_epoch,
+                            "limit": min(25, max(10, limit * 2)),
+                            "access_token": fb_token,
+                        },
+                    )
+                if feed_resp.status_code != 200:
+                    page_errors.append(_format_meta_error(feed_resp, "Facebook Graph API"))
+                    continue
+
+                posts = list((feed_resp.json() or {}).get("data") or [])
+                for post in posts:
+                    post_id = str(post.get("id") or "").strip()
+                    msg = str(post.get("message") or "").strip()
+                    permalink = str(post.get("permalink_url") or "").strip() or f"https://www.facebook.com/{pid}"
+                    created_raw = str(post.get("created_time") or "")
+                    dt = _parse_any_datetime(created_raw)
+                    if post_id and msg and post_id not in seen_fb_ids:
+                        if (not dt or _is_within_age_limit(dt, max_age_days)) and _is_relevant_social_buyer_text(msg, terms):
+                            frm = post.get("from") or {}
+                            from_id = str(frm.get("id") or "").strip()
+                            from_name = str(frm.get("name") or "").strip()
+                            # Skip posts authored by the Page itself when checking for inbound buyers
+                            if from_id != pid:
+                                seen_fb_ids.add(post_id)
+                                uname = from_id or f"fb_{post_id}"
+                                items.append(
+                                    {
+                                        "platform": "facebook",
+                                        "username": uname,
+                                        "user_external_id": from_id,
+                                        "display_name": from_name or f"FB User · {pinfo['name']}",
+                                        "profile_url": f"https://www.facebook.com/{from_id}" if from_id else permalink,
+                                        "external_post_id": f"fb_{post_id}",
+                                        "post_url": permalink,
+                                        "post_text": msg,
+                                        "post_created_at": created_raw,
+                                        "source_hint": pinfo["hint"],
+                                    }
+                                )
+
+                # Inspect buyer comments on top 3 recent posts on the Page
+                for post in posts[:3]:
+                    post_id = str(post.get("id") or "").strip()
+                    if not post_id:
+                        continue
+                    cm_resp = await client.get(
+                        f"{_META_GRAPH_BASE}/{post_id}/comments",
+                        params={
+                            "fields": "id,message,created_time,from{id,name}",
+                            "limit": 25,
+                            "access_token": fb_token,
+                        },
+                    )
+                    if cm_resp.status_code != 200:
+                        continue
+                    parent_permalink = str(post.get("permalink_url") or "").strip() or f"https://www.facebook.com/{post_id}"
+                    for cm in (cm_resp.json() or {}).get("data") or []:
+                        cid = str(cm.get("id") or "").strip()
+                        cmsg = str(cm.get("message") or "").strip()
+                        ccreated = str(cm.get("created_time") or "")
+                        if not cid or cid in seen_fb_ids or not cmsg:
+                            continue
+                        cdt = _parse_any_datetime(ccreated)
+                        if cdt and not _is_within_age_limit(cdt, max_age_days):
+                            continue
+                        if not _is_relevant_social_buyer_text(cmsg, terms):
+                            continue
+                        frm = cm.get("from") or {}
+                        from_id = str(frm.get("id") or "").strip()
+                        from_name = str(frm.get("name") or "").strip()
+                        if from_id and from_id == pid:
+                            continue
+                        seen_fb_ids.add(cid)
+                        uname = from_id or f"fb_comment_{cid}"
+                        items.append(
+                            {
+                                "platform": "facebook",
+                                "username": uname,
+                                "user_external_id": from_id,
+                                "display_name": from_name or f"FB Commenter · {pinfo['name']}",
+                                "profile_url": f"https://www.facebook.com/{from_id}" if from_id else parent_permalink,
+                                "external_post_id": f"fb_{cid}",
+                                "post_url": parent_permalink,
+                                "post_text": cmsg,
+                                "post_created_at": ccreated,
+                                "source_hint": pinfo["hint"],
+                            }
+                        )
+
+            if page_errors and not items:
+                return [], page_errors[0]
+            return items, f"Facebook (Meta Graph API v22.0): {len(items)} posts/comments from {len(pages_meta)} page(s)"
+        except Exception as exc:
+            return [], f"Facebook Graph API error: {exc}"
+
+    if strict_official:
+        return [], "Facebook Graph API skipped: add Facebook/Meta Access Token (Strict Official API mode)."
+
     if apify_token and dataset_ids:
         rows, msg = await _scrape_apify_async(client, apify_token, dataset_ids, limit, filter_platform="facebook")
         if rows:
             return rows, msg
 
-    terms = _clean_keyword_terms(keywords)
     state_frag = _build_state_query_fragment(target_states)
     queries = [
         f"site:facebook.com/groups (suggest OR recommend OR looking) {terms[0]} {state_frag}",
         f"site:facebook.com/groups {terms[1] if len(terms) > 1 else terms[0]} {state_frag}",
     ]
     reserved = {"groups", "share", "watch", "marketplace", "events", "pages", "hashtag", "login", "help", "policies"}
-    items: list[dict[str, Any]] = []
+    items = []
     seen_ids: set[str] = set()
     fresh_flag = "w" if max_age_days <= 7 else "m"
 
@@ -1138,7 +1624,7 @@ async def _scrape_facebook_async(
                     "post_created_at": dt.isoformat() if dt else "",
                 }
             )
-    return items, f"Facebook Groups (South India): {len(items)} fresh posts"
+    return items, f"Facebook (Public Web Fallback; add Meta Token + Page IDs for Graph API): {len(items)} fresh posts"
 
 
 async def _scrape_apify_async(
@@ -1210,6 +1696,14 @@ async def run_live_scrape_async(
     search_all_flag = reddit_search_all if reddit_search_all is not None else bool(settings.get("reddit_search_all", True))
 
     search_offsets = _get_json_setting(db, "search_page_offsets")
+    ig_hashtag_cache: dict[str, str] = {
+        str(k): str(v) for k, v in _get_json_setting(db, "ig_hashtag_cache").items() if v
+    }
+    ig_cache_snapshot = dict(ig_hashtag_cache)
+    strict_official = bool(
+        settings.get("strict_official_apis", False)
+        or str(os.environ.get("STRICT_OFFICIAL_APIS", "")).lower() in ("1", "true", "yes")
+    )
     sem = asyncio.Semaphore(4)
 
     async def _bounded(plat_name: str, coro):
@@ -1248,7 +1742,10 @@ async def run_live_scrape_async(
                         _scrape_x_async(
                             shared_client, sem, keywords, limit_per_platform,
                             settings.get("x_bearer_token", ""),
-                            target_states=chosen_states, page_offset=offset, max_age_days=fresh_days,
+                            target_states=chosen_states,
+                            page_offset=offset,
+                            max_age_days=fresh_days,
+                            strict_official=strict_official,
                         ),
                     )
                 )
@@ -1262,7 +1759,11 @@ async def run_live_scrape_async(
                             instagram_user_id=settings.get("instagram_user_id", ""),
                             apify_token=settings.get("apify_token", ""),
                             dataset_ids=settings.get("apify_dataset_ids", []),
-                            target_states=chosen_states, page_offset=offset, max_age_days=fresh_days,
+                            target_states=chosen_states,
+                            page_offset=offset,
+                            max_age_days=fresh_days,
+                            strict_official=strict_official,
+                            hashtag_cache=ig_hashtag_cache,
                         ),
                     )
                 )
@@ -1273,7 +1774,10 @@ async def run_live_scrape_async(
                         _scrape_threads_async(
                             shared_client, sem, keywords=keywords, limit=limit_per_platform,
                             threads_token=settings.get("threads_access_token", ""),
-                            target_states=chosen_states, page_offset=offset, max_age_days=fresh_days,
+                            target_states=chosen_states,
+                            page_offset=offset,
+                            max_age_days=fresh_days,
+                            strict_official=strict_official,
                         ),
                     )
                 )
@@ -1283,14 +1787,22 @@ async def run_live_scrape_async(
                         plat,
                         _scrape_facebook_async(
                             shared_client, sem, keywords=keywords, limit=limit_per_platform,
+                            facebook_token=settings.get("facebook_access_token", ""),
+                            page_ids=settings.get("facebook_page_ids", []),
                             apify_token=settings.get("apify_token", ""),
                             dataset_ids=settings.get("apify_dataset_ids", []),
-                            target_states=chosen_states, page_offset=offset, max_age_days=fresh_days,
+                            target_states=chosen_states,
+                            page_offset=offset,
+                            max_age_days=fresh_days,
+                            strict_official=strict_official,
                         ),
                     )
                 )
 
         results = await asyncio.gather(*tasks, return_exceptions=True) if tasks else []
+
+    if ig_hashtag_cache != ig_cache_snapshot:
+        _save_json_setting(db, "ig_hashtag_cache", ig_hashtag_cache)
 
     for plat in norm_platforms:
         if plat in ("x", "instagram", "threads", "facebook"):
@@ -1314,6 +1826,9 @@ async def run_live_scrape_async(
                 post_dt = _parse_any_datetime(row.get("post_created_at"))
                 if post_dt and not _is_within_age_limit(post_dt, fresh_days):
                     continue
+                row_hint = " ".join(
+                    p for p in (row.get("display_name", ""), row.get("post_url", ""), row.get("source_hint", "")) if p
+                ).strip()
                 analysis = analyze_lead(
                     username=row.get("username", ""),
                     display_name=row.get("display_name", ""),
@@ -1321,7 +1836,7 @@ async def run_live_scrape_async(
                     target_keywords=keywords,
                     products=products,
                     post_created_at=post_dt,
-                    source_hint=f"{row.get('display_name', '')} {row.get('post_url', '')}",
+                    source_hint=row_hint,
                     target_states=chosen_states,
                 )
                 if strict_south and (analysis["is_excluded_outside"] or not analysis["is_south_india"]):
