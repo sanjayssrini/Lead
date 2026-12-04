@@ -1104,17 +1104,228 @@ table.data-table td {
   z-index: 90;
 }
 
+.badge-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: var(--status-new-bg);
+  color: var(--status-new);
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+.urgency-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.urgency-golden {
+  background: #fdecec;
+  color: #a11a1a;
+}
+
+.urgency-fresh {
+  background: var(--status-success-bg);
+  color: var(--status-success);
+}
+
+.urgency-week {
+  background: var(--status-pending-bg);
+  color: var(--status-pending);
+}
+
+.urgency-older {
+  background: var(--bg-soft);
+  color: var(--ink-muted);
+}
+
+.bundle-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--status-call-bg);
+  color: var(--status-call);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.why-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--bg-soft);
+  border: 1px solid var(--border);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ink-secondary);
+}
+
+.warmup-box {
+  background: var(--status-call-bg);
+  border: 1px solid #dfd1ee;
+  border-radius: var(--radius-md);
+  padding: 10px 12px;
+}
+
+.mobile-bottom-nav {
+  display: none;
+}
+
 @media (max-width: 780px) {
   .top-nav {
     padding: 10px 14px;
+    gap: 8px;
   }
+
+  .nav-pills {
+    display: none;
+  }
+
+  .hide-xs {
+    display: none;
+  }
+
+  .outside-add-prod-btn {
+    padding: 6px 10px;
+    font-size: 12px;
+  }
+
+  .mobile-bottom-nav {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 42;
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    background: rgba(255, 255, 255, 0.97);
+    backdrop-filter: blur(10px);
+    border-top: 1px solid var(--border-strong);
+    padding: 6px 4px calc(6px + env(safe-area-inset-bottom, 0px));
+    box-shadow: 0 -4px 18px rgba(27, 25, 23, 0.08);
+  }
+
+  .mobile-nav-btn {
+    border: none;
+    background: transparent;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    min-height: 46px;
+    padding: 4px 2px;
+    font-size: 10.5px;
+    font-weight: 700;
+    color: var(--ink-muted);
+    cursor: pointer;
+    border-radius: 10px;
+  }
+
+  .mobile-nav-btn.active {
+    color: var(--accent);
+    background: var(--accent-soft);
+  }
+
   .page-container {
-    padding: 16px 14px 48px;
+    padding: 14px 12px 92px;
   }
-  .cards-grid {
+
+  .desk-header {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+
+  .desk-actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+
+  .desk-actions > .btn-primary {
+    grid-column: 1 / -1;
+  }
+
+  .desk-actions .btn,
+  .summary-strip .btn {
+    min-height: 44px;
+    justify-content: center;
+  }
+
+  .cards-grid,
+  .form-grid {
     grid-template-columns: 1fr;
   }
-  .focus-card {
-    padding: 18px 16px;
+
+  .focus-card,
+  .welcome-card {
+    padding: 20px 16px !important;
+    width: 100%;
+    max-width: 100% !important;
+  }
+
+  .modal-backdrop {
+    padding: 0;
+    align-items: flex-end;
+  }
+
+  .modal-card {
+    max-width: 100%;
+    border-radius: 20px 20px 0 0;
+    padding: 18px 16px calc(20px + env(safe-area-inset-bottom, 0px));
+    max-height: 92dvh;
+  }
+
+  .drawer-card {
+    max-width: 100%;
+    padding: 16px 15px 92px;
+  }
+
+  .filter-bar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .search-input-wrap {
+    width: 100%;
+  }
+
+  .toast {
+    bottom: 78px;
+    width: calc(100% - 24px);
+    text-align: center;
+  }
+
+  input,
+  textarea,
+  select {
+    font-size: 16px;
+  }
+}
+
+@media (max-width: 480px) {
+  .calendar-grid {
+    gap: 3px;
+  }
+
+  .calendar-cell {
+    min-height: 58px;
+    padding: 4px;
+  }
+
+  .focus-nav-bar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
   }
 }

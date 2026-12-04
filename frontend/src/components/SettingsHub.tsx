@@ -264,24 +264,56 @@ export const SettingsHub: React.FC<SettingsHubProps> = ({
 
             <div className="form-grid" style={{ marginBottom: 14 }}>
               <div className="field">
-                <label>Where are your buyers?</label>
+                <label>Freshness Filter (No Old Posts!)</label>
                 <select
-                  value={form.target_region}
-                  onChange={(e) =>
-                    setForm({
-                      ...form,
-                      target_region: e.target.value,
-                      currency_symbol: e.target.value === "India" ? "₹" : "$",
-                    })
-                  }
+                  value={form.max_post_age_days ?? 14}
+                  onChange={(e) => setForm({ ...form, max_post_age_days: Number(e.target.value) })}
                 >
-                  <option value="India">India (₹ Rupees)</option>
-                  <option value="Global">Worldwide ($ Dollars)</option>
+                  <option value={1}>Last 24 Hours (Super Hot)</option>
+                  <option value={3}>Last 3 Days</option>
+                  <option value={7}>Last 7 Days</option>
+                  <option value={14}>Last 14 Days (Recommended)</option>
+                  <option value={30}>Last 30 Days</option>
                 </select>
               </div>
               <div className="field">
                 <label>Topics to look for</label>
                 <input value={keywordsText} onChange={(e) => setKeywordsText(e.target.value)} />
+              </div>
+            </div>
+
+            <div style={{ marginBottom: 14 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8, marginBottom: 8 }}>
+                <span style={{ fontSize: 12.5, fontWeight: 600, color: "var(--ink-secondary)" }}>
+                  South India Target States (TN / KA / KL / AP):
+                </span>
+                <label style={{ fontSize: 12, display: "inline-flex", gap: 6, cursor: "pointer", fontWeight: 600 }}>
+                  <input
+                    type="checkbox"
+                    checked={form.south_india_only ?? true}
+                    onChange={(e) => setForm({ ...form, south_india_only: e.target.checked })}
+                  />
+                  Strict South India Only (exclude outside regions)
+                </label>
+              </div>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 7 }}>
+                {["Tamil Nadu", "Karnataka", "Kerala", "Andhra Pradesh"].map((st) => {
+                  const list = form.target_states || ["Tamil Nadu", "Karnataka", "Kerala", "Andhra Pradesh"];
+                  const active = list.includes(st);
+                  return (
+                    <button
+                      key={st}
+                      type="button"
+                      className={`pill-btn ${active ? "active" : ""}`}
+                      onClick={() => {
+                        const next = active ? list.filter((x) => x !== st) : [...list, st];
+                        if (next.length > 0) setForm({ ...form, target_states: next });
+                      }}
+                    >
+                      {st}
+                    </button>
+                  );
+                })}
               </div>
             </div>
 
@@ -477,6 +509,7 @@ export const SettingsHub: React.FC<SettingsHubProps> = ({
                 <option value="friendly">Warm &amp; Friendly</option>
                 <option value="punchy">Short &amp; Sweet</option>
                 <option value="coach">Helpful Coach</option>
+                <option value="regional">South India Local Warmth (Tanglish/Regional)</option>
               </select>
             </div>
             <div className="field">

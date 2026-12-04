@@ -10,6 +10,7 @@ import type {
   Product,
   ScrapeRun,
   SettingsConfig,
+  SmartBrainData,
 } from "./types";
 
 async function authorizedFetch(url: string, options?: RequestInit): Promise<Response> {
@@ -147,11 +148,22 @@ export const api = {
     reddit_search_all?: boolean;
     limit_per_platform?: number;
     min_intent_score?: number;
+    target_states?: string[];
+    south_india_only?: boolean;
+    max_age_days?: number;
   }) =>
     req<{ run: ScrapeRun; inserted_customers: Customer[] }>("/api/scrape/run", {
       method: "POST",
       body: JSON.stringify(payload),
     }),
+  getSmartBrain: () => req<SmartBrainData>("/api/brain"),
+  recordFollowup: (id: number) =>
+    req<Customer>(`/api/customers/${id}/record-followup`, { method: "POST" }),
+  getObjectionReply: (id: number, reply_text: string, tone: DmTone = "friendly") =>
+    req<{ detected_objection: string; strategy: string; suggested_reply: string }>(
+      `/api/customers/${id}/objection-reply`,
+      { method: "POST", body: JSON.stringify({ reply_text, tone }) }
+    ),
   loadSampleLeads: () =>
     req<{ run: ScrapeRun; inserted_customers: Customer[] }>("/api/scrape/sample", {
       method: "POST",
@@ -190,6 +202,10 @@ export const api = {
       body: JSON.stringify(payload),
     }),
   listProducts: () => req<Product[]>("/api/products"),
+  loadHerbalifeCatalog: () =>
+    req<{ added_count: number; products: Product[] }>("/api/products/load-herbalife", {
+      method: "POST",
+    }),
   createProduct: (payload: Omit<Product, "id" | "created_at">) =>
     req<Product>("/api/products", { method: "POST", body: JSON.stringify(payload) }),
   updateProduct: (id: number, payload: Omit<Product, "id" | "created_at">) =>

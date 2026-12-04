@@ -6,7 +6,7 @@ import csv
 import io
 import json
 from contextlib import asynccontextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Optional
 from urllib.parse import quote
@@ -32,7 +32,17 @@ from backend.database import (
     is_vercel_runtime,
 )
 from backend.firebase_store import get_firebase_project_id
-from backend.intelligence import answer_assistant_query, draft_dm_message
+from backend.intelligence import (
+    analyze_lead,
+    answer_assistant_query,
+    build_smart_brain_briefing,
+    customer_meta_key,
+    draft_dm_message,
+    generate_objection_reply,
+    get_customer_smart_meta_map,
+    save_customer_smart_meta_map,
+    upsert_customer_meta_entry,
+)
 from backend.models import (
     ActivityLog,
     AppSetting,
@@ -55,6 +65,7 @@ from backend.schemas import (
     DmTone,
     InboxResetIn,
     ManualIngestBatch,
+    ObjectionReplyIn,
     ProductIn,
     ProductOut,
     ScheduleCallIn,
@@ -69,7 +80,12 @@ from backend.scraper import (
     normalize_username,
     run_live_scrape_async,
 )
-from backend.seed import DEFAULT_SETTINGS, ensure_defaults, load_sample_leads
+from backend.seed import (
+    DEFAULT_SETTINGS,
+    ensure_defaults,
+    load_sample_leads,
+    seed_missing_herbalife_products,
+)
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 FRONTEND_DIST = BASE_DIR / "frontend" / "dist"
@@ -109,7 +125,56 @@ def _json_dict(raw: str) -> dict:
         return {}
 
 
-def _serialize_customer(c: Customer) -> CustomerOut:
+def _utc_dt(dt: Optional[datetime]) -> Optional[datetime]:
+    """Ensure every timestamp serialized to JSON carries explicit UTC tzinfo (never naive)."""
+    if dt is None:
+        return None
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc)
+
+
+def _serialize_customer(
+    c: Customer,
+    meta_map: Optional[dict[str, dict[str, Any]]] = None,
+    products: Optional[list[Product]] = None,
+) -> CustomerOut:
+    meta = (meta_map or {}).get(customer_meta_key(c.platform, c.username_norm), {})
+    if not meta or "why_reasons" not in meta or "warmup_comment" not in meta:
+        computed = analyze_lead(
+            username=c.username,
+            display_name=c.display_name,
+            post_text=c.post_text,
+            target_keywords=_json_list(c.matched_keywords_json),
+            products=products or [],
+            tone=c.dm_tone or "friendly",
+            post_created_at=_utc_dt(c.post_created_at),
+            source_hint=f"{c.display_name} {c.post_url}",
+        )
+        meta = {
+            "region_state": meta.get("region_state") or computed["region_state"],
+            "region_city": meta.get("region_city") or computed["region_city"],
+            "dialect_cues": meta.get("dialect_cues") or computed["dialect_cues"],
+            "buyer_stage": meta.get("buyer_stage") or computed["buyer_stage"],
+            "life_event": meta.get("life_event") or computed["life_event"],
+            "why_reasons": meta.get("why_reasons") or computed["why_reasons"],
+            "bundle_suggestion": meta.get("bundle_suggestion") or computed["bundle_suggestion"],
+            "bundle_value": meta.get("bundle_value") or computed["bundle_value"],
+            "warmup_comment": meta.get("warmup_comment") or computed["warmup_comment"],
+            "freshness_badge": meta.get("freshness_badge") or computed["freshness_badge"],
+            "followup_stage": int(meta.get("followup_stage") or 0),
+            "followup_due_at": meta.get("followup_due_at"),
+            "refill_due_at": meta.get("refill_due_at"),
+        }
+
+    def _parse_opt_dt(raw_v: Any) -> Optional[datetime]:
+        if not raw_v:
+            return None
+        try:
+            return _utc_dt(datetime.fromisoformat(str(raw_v).replace("Z", "+00:00")))
+        except Exception:
+            return None
+
     return CustomerOut(
         id=c.id,
         platform=c.platform,
@@ -122,7 +187,7 @@ def _serialize_customer(c: Customer) -> CustomerOut:
         external_post_id=c.external_post_id,
         post_url=c.post_url,
         post_text=c.post_text,
-        post_created_at=c.post_created_at,
+        post_created_at=_utc_dt(c.post_created_at),
         matched_keywords=_json_list(c.matched_keywords_json),
         source_mode=c.source_mode,
         intent_score=c.intent_score,
@@ -139,15 +204,15 @@ def _serialize_customer(c: Customer) -> CustomerOut:
         tags=_json_list(c.tags_json),
         notes=c.notes,
         dm_sent_count=c.dm_sent_count,
-        last_dm_at=c.last_dm_at,
-        call_scheduled_at=c.call_scheduled_at,
+        last_dm_at=_utc_dt(c.last_dm_at),
+        call_scheduled_at=_utc_dt(c.call_scheduled_at),
         call_duration_mins=c.call_duration_mins,
         call_title=c.call_title,
         call_meeting_link=c.call_meeting_link,
         call_notes=c.call_notes,
         calendar_added=c.calendar_added,
-        created_at=c.created_at,
-        updated_at=c.updated_at,
+        created_at=_utc_dt(c.created_at) or datetime.now(timezone.utc),
+        updated_at=_utc_dt(c.updated_at) or datetime.now(timezone.utc),
         activities=[
             ActivityOut(
                 id=a.id,
@@ -155,18 +220,31 @@ def _serialize_customer(c: Customer) -> CustomerOut:
                 event_type=a.event_type,
                 summary=a.summary,
                 metadata=_json_dict(a.metadata_json),
-                created_at=a.created_at,
+                created_at=_utc_dt(a.created_at) or datetime.now(timezone.utc),
             )
             for a in sorted(c.activities, key=lambda x: x.created_at, reverse=True)
         ],
+        region_state=str(meta.get("region_state") or ""),
+        region_city=str(meta.get("region_city") or ""),
+        dialect_cues=list(meta.get("dialect_cues") or []),
+        buyer_stage=str(meta.get("buyer_stage") or "Problem-Aware"),
+        life_event=str(meta.get("life_event") or ""),
+        why_reasons=list(meta.get("why_reasons") or []),
+        bundle_suggestion=str(meta.get("bundle_suggestion") or ""),
+        bundle_value=float(meta.get("bundle_value") or 0.0),
+        warmup_comment=str(meta.get("warmup_comment") or ""),
+        freshness_badge=str(meta.get("freshness_badge") or ""),
+        followup_stage=int(meta.get("followup_stage") or 0),
+        followup_due_at=_parse_opt_dt(meta.get("followup_due_at")),
+        refill_due_at=_parse_opt_dt(meta.get("refill_due_at")),
     )
 
 
 def _serialize_run(run: ScrapeRun) -> ScrapeRunOut:
     return ScrapeRunOut(
         id=run.id,
-        started_at=run.started_at,
-        finished_at=run.finished_at,
+        started_at=_utc_dt(run.started_at) or datetime.now(timezone.utc),
+        finished_at=_utc_dt(run.finished_at),
         platforms=_json_list(run.platforms_json),
         keywords=_json_list(run.keywords_json),
         mode=run.mode,
@@ -181,6 +259,7 @@ def _serialize_run(run: ScrapeRun) -> ScrapeRunOut:
 
 
 def _serialize_calendar_event(ev: CalendarEvent, cust: Customer) -> CalendarEventOut:
+    start_utc = _utc_dt(ev.start_at) or datetime.now(timezone.utc)
     details = (
         f"Customer: {cust.display_name} (@{cust.username} on {cust.platform.title()})\n"
         f"Recommended Product: {cust.recommended_product}\n"
@@ -194,19 +273,19 @@ def _serialize_calendar_event(ev: CalendarEvent, cust: Customer) -> CalendarEven
         customer_display_name=cust.display_name,
         platform=cust.platform,
         title=ev.title,
-        start_at=ev.start_at,
+        start_at=start_utc,
         duration_mins=ev.duration_mins,
         meeting_link=ev.meeting_link,
         notes=ev.notes,
         calendar_synced=ev.calendar_synced,
         google_calendar_url=build_google_calendar_url(
-            ev.title, ev.start_at, ev.duration_mins, details=details, location=ev.meeting_link
+            ev.title, start_utc, ev.duration_mins, details=details, location=ev.meeting_link
         ),
         outlook_calendar_url=build_outlook_calendar_url(
-            ev.title, ev.start_at, ev.duration_mins, details=details, location=ev.meeting_link
+            ev.title, start_utc, ev.duration_mins, details=details, location=ev.meeting_link
         ),
         ics_download_url=f"/api/calendar/events/{ev.id}/ics",
-        created_at=ev.created_at,
+        created_at=_utc_dt(ev.created_at) or datetime.now(timezone.utc),
     )
 
 
@@ -346,7 +425,7 @@ def _upsert_restored_customer(db: Session, payload: CustomerRestoreIn) -> Custom
 def restore_customer(payload: CustomerRestoreIn, db: Session = Depends(get_db)):
     """Ensure a cached customer record exists in this container DB (used in Vercel ephemeral mode)."""
     cust = _upsert_restored_customer(db, payload)
-    return _serialize_customer(cust)
+    return _serialize_customer(cust, meta_map=get_customer_smart_meta_map(db))
 
 
 @app.get("/api/customers", response_model=list[CustomerOut])
@@ -382,7 +461,9 @@ def list_customers(
         stmt = stmt.order_by(Customer.intent_score.desc(), Customer.created_at.desc())
 
     rows = db.scalars(stmt).all()
-    return [_serialize_customer(c) for c in rows]
+    meta_map = get_customer_smart_meta_map(db)
+    products = db.scalars(select(Product)).all()
+    return [_serialize_customer(c, meta_map=meta_map, products=products) for c in rows]
 
 
 @app.get("/api/customers/{customer_id}", response_model=CustomerOut)
@@ -394,7 +475,7 @@ def get_customer(customer_id: int, db: Session = Depends(get_db)):
     )
     if not cust:
         raise HTTPException(status_code=404, detail="Customer not found")
-    return _serialize_customer(cust)
+    return _serialize_customer(cust, meta_map=get_customer_smart_meta_map(db), products=db.scalars(select(Product)).all())
 
 
 @app.patch("/api/customers/{customer_id}", response_model=CustomerOut)
@@ -418,6 +499,33 @@ def update_customer(customer_id: int, payload: CustomerUpdate, db: Session = Dep
                 metadata_json=json.dumps({"from": prev_status, "to": payload.status}),
             )
         )
+        if payload.status == "success":
+            refill_dt = datetime.now(timezone.utc) + timedelta(days=21)
+            upsert_customer_meta_entry(
+                db,
+                cust,
+                {"refill_due_at": refill_dt.isoformat(), "followup_due_at": None},
+            )
+            existing_refill = db.scalar(
+                select(CalendarEvent)
+                .where(
+                    (CalendarEvent.customer_id == cust.id)
+                    & (CalendarEvent.title.ilike("%Refill%"))
+                )
+                .limit(1)
+            )
+            if existing_refill is None:
+                db.add(
+                    CalendarEvent(
+                        customer_id=cust.id,
+                        title=f"Day-21 Refill Check-in — @{cust.username} ({cust.recommended_product})",
+                        start_at=refill_dt,
+                        duration_mins=15,
+                        meeting_link="",
+                        notes="21-Day transformation progress check & monthly Herbalife refill reminder.",
+                        calendar_synced=False,
+                    )
+                )
 
     if payload.display_name is not None:
         cust.display_name = payload.display_name.strip()
@@ -448,7 +556,7 @@ def update_customer(customer_id: int, payload: CustomerUpdate, db: Session = Dep
     cust.updated_at = datetime.now(timezone.utc)
     db.commit()
     db.refresh(cust)
-    return _serialize_customer(cust)
+    return _serialize_customer(cust, meta_map=get_customer_smart_meta_map(db), products=db.scalars(select(Product)).all())
 
 
 @app.delete("/api/customers/inbox")
@@ -529,16 +637,25 @@ def record_dm_opened(
     if not cust:
         raise HTTPException(status_code=404, detail="Customer not found")
 
+    now = datetime.now(timezone.utc)
     cust.dm_sent_count += 1
-    cust.last_dm_at = datetime.now(timezone.utc)
+    cust.last_dm_at = now
     if move_to_pending and cust.status == "new":
         cust.status = "pending"
+
+    due_at = now + timedelta(hours=48)
+    meta_map = get_customer_smart_meta_map(db)
+    key = customer_meta_key(cust.platform, cust.username_norm)
+    curr_meta = meta_map.get(key, {})
+    next_stage = max(1, int(curr_meta.get("followup_stage") or 0))
+    meta_map[key] = {**curr_meta, "followup_stage": next_stage, "followup_due_at": due_at.isoformat()}
+    save_customer_smart_meta_map(db, meta_map)
 
     db.add(
         ActivityLog(
             customer_id=cust.id,
             event_type="dm_opened",
-            summary=f"Opened direct DM on {cust.platform.title()} (attempt #{cust.dm_sent_count})",
+            summary=f"Opened direct DM on {cust.platform.title()} (attempt #{cust.dm_sent_count} · 48h follow-up set)",
         )
     )
 
@@ -550,7 +667,51 @@ def record_dm_opened(
 
     db.commit()
     db.refresh(cust)
-    return {"customer": _serialize_customer(cust), "dm_url": resolved_dm_url}
+    return {"customer": _serialize_customer(cust, meta_map=meta_map), "dm_url": resolved_dm_url}
+
+
+@app.post("/api/customers/{customer_id}/record-followup", response_model=CustomerOut)
+def record_followup(customer_id: int, db: Session = Depends(get_db)):
+    """Advance follow-up cadence Stage 1 -> Stage 2 -> Stage 3 and set the next smart check-in."""
+    cust = db.scalar(
+        select(Customer)
+        .options(selectinload(Customer.activities))
+        .where(Customer.id == customer_id)
+    )
+    if not cust:
+        raise HTTPException(status_code=404, detail="Customer not found")
+
+    now = datetime.now(timezone.utc)
+    cust.dm_sent_count += 1
+    cust.last_dm_at = now
+    cust.updated_at = now
+    meta_map = get_customer_smart_meta_map(db)
+    key = customer_meta_key(cust.platform, cust.username_norm)
+    curr_meta = meta_map.get(key, {})
+    stage = int(curr_meta.get("followup_stage") or 1) + 1
+    next_due = now + timedelta(hours=72 if stage == 2 else 120)
+    meta_map[key] = {**curr_meta, "followup_stage": stage, "followup_due_at": next_due.isoformat()}
+    save_customer_smart_meta_map(db, meta_map)
+
+    db.add(
+        ActivityLog(
+            customer_id=cust.id,
+            event_type="followup_sent",
+            summary=f"Follow-up nudge #{stage} sent; next check-in scheduled",
+        )
+    )
+    db.commit()
+    db.refresh(cust)
+    return _serialize_customer(cust, meta_map=meta_map)
+
+
+@app.post("/api/customers/{customer_id}/objection-reply")
+def objection_reply(customer_id: int, payload: ObjectionReplyIn, db: Session = Depends(get_db)):
+    """SalesBot Persuasion / Objection Buster for Herbalife pricing, safety, doctor, or time doubts."""
+    cust = db.get(Customer, customer_id)
+    if not cust:
+        raise HTTPException(status_code=404, detail="Customer not found")
+    return generate_objection_reply(cust, payload.reply_text, tone=payload.tone)
 
 
 @app.post("/api/customers/{customer_id}/regenerate-dm", response_model=CustomerOut)
@@ -567,21 +728,25 @@ def regenerate_dm(
     if not cust:
         raise HTTPException(status_code=404, detail="Customer not found")
     settings = _get_settings_dict(db)
+    meta_map = get_customer_smart_meta_map(db)
+    meta = meta_map.get(customer_meta_key(cust.platform, cust.username_norm), {})
     new_dm = draft_dm_message(
         username=cust.username,
         display_name=cust.display_name,
         post_text=cust.post_text,
-        recommended_product=cust.recommended_product or "Clean Whey Isolate",
+        recommended_product=cust.recommended_product or "Herbalife Formula 1 Nutritional Shake Mix",
         pain_points=_json_list(cust.pain_points_json),
         tone=tone,
         client_name=settings.get("client_name", "Maya"),
+        region_state=str(meta.get("region_state") or ""),
+        region_city=str(meta.get("region_city") or ""),
     )
     cust.drafted_dm = new_dm
     cust.dm_tone = tone
     cust.updated_at = datetime.now(timezone.utc)
     db.commit()
     db.refresh(cust)
-    return _serialize_customer(cust)
+    return _serialize_customer(cust, meta_map=meta_map)
 
 
 @app.post("/api/customers/{customer_id}/schedule-call", response_model=CalendarEventOut)
@@ -698,6 +863,33 @@ def download_ics(event_id: int, db: Session = Depends(get_db)):
     )
 
 
+@app.get("/api/brain")
+def get_smart_brain(db: Session = Depends(get_db)):
+    """Return Smart Brain Morning Briefing: Golden-Hour strike leads, follow-ups due, refills, and state breakdown."""
+    settings = _get_settings_dict(db)
+    meta_map = get_customer_smart_meta_map(db)
+    products = db.scalars(select(Product)).all()
+    customers = db.scalars(select(Customer).options(selectinload(Customer.activities))).all()
+    serialized = [
+        _serialize_customer(c, meta_map=meta_map, products=products).model_dump(mode="json")
+        for c in customers
+    ]
+    upcoming_calls = db.scalar(
+        select(func.count(CalendarEvent.id)).where(CalendarEvent.start_at >= datetime.now(timezone.utc))
+    ) or 0
+    closed_revenue = float(
+        db.scalar(select(func.coalesce(func.sum(Customer.deal_value), 0.0)).where(Customer.status == "success"))
+        or 0.0
+    )
+    return build_smart_brain_briefing(
+        db=db,
+        serialized_customers=serialized,
+        upcoming_calls=upcoming_calls,
+        closed_revenue=closed_revenue,
+        currency=settings.get("currency_symbol", "₹"),
+    )
+
+
 @app.post("/api/scrape/run")
 async def trigger_scrape(payload: ScrapeRequest, db: Session = Depends(get_db)):
     settings = _get_settings_dict(db)
@@ -712,8 +904,13 @@ async def trigger_scrape(payload: ScrapeRequest, db: Session = Depends(get_db)):
         reddit_subreddits=payload.reddit_subreddits,
         reddit_search_all=payload.reddit_search_all,
         known_external_keys=payload.known_external_keys,
+        target_states=payload.target_states,
+        south_india_only=payload.south_india_only,
+        max_age_days=payload.max_age_days,
     )
     inserted_ids = [c.id for c in inserted]
+    meta_map = get_customer_smart_meta_map(db)
+    products = db.scalars(select(Product)).all()
     full_inserted = (
         db.scalars(
             select(Customer)
@@ -725,7 +922,7 @@ async def trigger_scrape(payload: ScrapeRequest, db: Session = Depends(get_db)):
     )
     return {
         "run": _serialize_run(run),
-        "inserted_customers": [_serialize_customer(c) for c in full_inserted],
+        "inserted_customers": [_serialize_customer(c, meta_map=meta_map, products=products) for c in full_inserted],
     }
 
 
@@ -734,6 +931,8 @@ def trigger_sample_leads(db: Session = Depends(get_db)):
     settings = _get_settings_dict(db)
     run, inserted = load_sample_leads(db, settings)
     inserted_ids = [c.id for c in inserted]
+    meta_map = get_customer_smart_meta_map(db)
+    products = db.scalars(select(Product)).all()
     full_inserted = (
         db.scalars(
             select(Customer)
@@ -745,7 +944,7 @@ def trigger_sample_leads(db: Session = Depends(get_db)):
     )
     return {
         "run": _serialize_run(run),
-        "inserted_customers": [_serialize_customer(c) for c in full_inserted],
+        "inserted_customers": [_serialize_customer(c, meta_map=meta_map, products=products) for c in full_inserted],
     }
 
 
@@ -764,8 +963,12 @@ def manual_ingest(payload: ManualIngestBatch, db: Session = Depends(get_db)):
         tone=settings.get("default_dm_tone", "friendly"),
         client_name=settings.get("client_name", "Maya"),
         extra_notes="Captured via Quick Capture / Bookmarklet / API Ingest",
+        target_states=settings.get("target_states"),
+        south_india_only=False,
     )
     inserted_ids = [c.id for c in inserted]
+    meta_map = get_customer_smart_meta_map(db)
+    products = db.scalars(select(Product)).all()
     full_inserted = (
         db.scalars(
             select(Customer)
@@ -777,7 +980,7 @@ def manual_ingest(payload: ManualIngestBatch, db: Session = Depends(get_db)):
     )
     return {
         "run": _serialize_run(run),
-        "inserted_customers": [_serialize_customer(c) for c in full_inserted],
+        "inserted_customers": [_serialize_customer(c, meta_map=meta_map, products=products) for c in full_inserted],
     }
 
 
@@ -884,10 +1087,33 @@ def list_products(db: Session = Depends(get_db)):
             keywords=_json_list(p.keywords_json),
             product_url=p.product_url,
             active=p.active,
-            created_at=p.created_at,
+            created_at=_utc_dt(p.created_at) or datetime.now(timezone.utc),
         )
         for p in prods
     ]
+
+
+@app.post("/api/products/load-herbalife")
+def load_herbalife_catalog(db: Session = Depends(get_db)):
+    """Idempotently load all 15 Herbalife India products while preserving user custom products."""
+    prods, added = seed_missing_herbalife_products(db, remove_untouched_legacy=False)
+    return {
+        "added_count": added,
+        "products": [
+            ProductOut(
+                id=p.id,
+                name=p.name,
+                category=p.category,
+                price=p.price,
+                pitch=p.pitch,
+                keywords=_json_list(p.keywords_json),
+                product_url=p.product_url,
+                active=p.active,
+                created_at=_utc_dt(p.created_at) or datetime.now(timezone.utc),
+            )
+            for p in prods
+        ],
+    }
 
 
 @app.post("/api/products", response_model=ProductOut)
@@ -913,11 +1139,12 @@ def create_product(payload: ProductIn, db: Session = Depends(get_db)):
         keywords=_json_list(prod.keywords_json),
         product_url=prod.product_url,
         active=prod.active,
-        created_at=prod.created_at,
+        created_at=_utc_dt(prod.created_at) or datetime.now(timezone.utc),
     )
 
 
 @app.put("/api/products/{product_id}", response_model=ProductOut)
+@app.patch("/api/products/{product_id}", response_model=ProductOut)
 def update_product(product_id: int, payload: ProductIn, db: Session = Depends(get_db)):
     prod = db.get(Product, product_id)
     if not prod:
@@ -940,7 +1167,7 @@ def update_product(product_id: int, payload: ProductIn, db: Session = Depends(ge
         keywords=_json_list(prod.keywords_json),
         product_url=prod.product_url,
         active=prod.active,
-        created_at=prod.created_at,
+        created_at=_utc_dt(prod.created_at) or datetime.now(timezone.utc),
     )
 
 

@@ -14,10 +14,10 @@ const LABELS: Record<string, string> = {
 };
 
 const STEPS = [
-  "Looking across fitness posts & questions...",
-  "Filtering out ads & brand accounts...",
-  "Matching each person to your products...",
-  "Writing warm, natural DM openers...",
+  "Scanning Tamil Nadu, Karnataka, Kerala & Andhra Pradesh...",
+  "Filtering out stale posts, brand ads & global noise...",
+  "Matching people to all Herbalife wellness solutions...",
+  "Drafting local warmups & tailored DMs...",
 ];
 
 export const SearchProgressCard: React.FC<SearchProgressCardProps> = ({ platforms }) => {

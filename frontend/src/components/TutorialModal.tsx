@@ -127,11 +127,11 @@ export const TutorialModal: React.FC<TutorialModalProps> = ({
               }}
             >
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                <strong>Ananya R. · Reddit</strong>
-                <span className="product-chip">Best match: Clean Whey (₹1,899)</span>
+                <strong>Divya N. · Chennai (Reddit)</strong>
+                <span className="product-chip">Formula 1 + Herbal Aloe</span>
               </div>
               <div className="post-quote" style={{ background: "#fff", fontSize: 13 }}>
-                &ldquo;Looking for a clean whey protein in India without bloating under ₹2500?&rdquo;
+                &ldquo;Anna Nagar, Chennai — looking for bloat-free weight loss nutrition after delivery?&rdquo;
               </div>
 
               <button

@@ -8,12 +8,12 @@ from typing import Literal, Optional
 from pydantic import BaseModel, Field
 
 CustomerStatus = Literal["new", "pending", "call_scheduled", "success", "rejected"]
-DmTone = Literal["friendly", "punchy", "coach"]
+DmTone = Literal["friendly", "punchy", "coach", "regional"]
 
 
 class ProductIn(BaseModel):
     name: str = Field(..., min_length=1, max_length=160)
-    category: str = "Supplements"
+    category: str = "Weight Management & Meals"
     price: float = 0.0
     pitch: str = ""
     keywords: list[str] = Field(default_factory=list)
@@ -75,6 +75,21 @@ class CustomerOut(BaseModel):
     updated_at: datetime
     activities: list[ActivityOut] = Field(default_factory=list)
 
+    # Smart Brain & South India geo-intelligence metadata
+    region_state: str = ""
+    region_city: str = ""
+    dialect_cues: list[str] = Field(default_factory=list)
+    buyer_stage: str = "Problem-Aware"
+    life_event: str = ""
+    why_reasons: list[str] = Field(default_factory=list)
+    bundle_suggestion: str = ""
+    bundle_value: float = 0.0
+    warmup_comment: str = ""
+    freshness_badge: str = ""
+    followup_stage: int = 0
+    followup_due_at: Optional[datetime] = None
+    refill_due_at: Optional[datetime] = None
+
 
 class CustomerUpdate(BaseModel):
     status: Optional[CustomerStatus] = None
@@ -124,6 +139,9 @@ class ScrapeRequest(BaseModel):
     limit_per_platform: int = Field(default=10, ge=1, le=50)
     min_intent_score: int = Field(default=25, ge=0, le=100)
     known_external_keys: list[str] = Field(default_factory=list)
+    target_states: Optional[list[str]] = None
+    south_india_only: Optional[bool] = None
+    max_age_days: Optional[int] = Field(default=None, ge=1, le=365)
 
 
 class CustomerRestoreIn(BaseModel):
@@ -214,15 +232,26 @@ class AssistantAction(BaseModel):
 
 class AssistantResponseOut(BaseModel):
     reply: str
-    engine: str  # local-scout | xai-grok | gemini | openai
+    engine: str
     suggested_dm: Optional[str] = None
     actions: list[AssistantAction] = Field(default_factory=list)
 
 
+class ObjectionReplyIn(BaseModel):
+    reply_text: str = Field(..., min_length=1)
+    tone: DmTone = "friendly"
+
+
 class SettingsPayload(BaseModel):
-    brand_name: str = "StrideDesk Fitness"
+    brand_name: str = "StrideDesk Herbalife South India"
     client_name: str = "Maya"
     target_region: str = "India"
+    target_states: list[str] = Field(
+        default_factory=lambda: ["Tamil Nadu", "Karnataka", "Kerala", "Andhra Pradesh"]
+    )
+    south_india_only: bool = True
+    max_post_age_days: int = 14
+    dialect_boost: bool = True
     currency_symbol: str = "₹"
     target_keywords: list[str] = Field(default_factory=list)
     enabled_platforms: list[str] = Field(default_factory=list)

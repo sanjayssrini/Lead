@@ -1,8 +1,11 @@
 import React, { useCallback, useEffect, useState } from "react";
 import {
   Check,
+  Clock,
   HelpCircle,
   LayoutGrid,
+  MapPin,
+  PackagePlus,
   Play,
   PlusCircle,
   RotateCcw,
@@ -17,11 +20,14 @@ import { CalendarView } from "./components/CalendarView";
 import { FocusCard } from "./components/FocusCard";
 import { LeadCard } from "./components/LeadCard";
 import { LeadDrawer } from "./components/LeadDrawer";
+import { ProductsView } from "./components/ProductsView";
 import { QuickAddModal } from "./components/QuickAddModal";
+import { QuickProductModal } from "./components/QuickProductModal";
 import { ResetInboxModal } from "./components/ResetInboxModal";
 import { ScheduleModal } from "./components/ScheduleModal";
 import { SearchProgressCard } from "./components/SearchProgressCard";
 import { SettingsHub } from "./components/SettingsHub";
+import { SmartBrainView } from "./components/SmartBrainView";
 import { TopNav, type NavView } from "./components/TopNav";
 import { TutorialModal } from "./components/TutorialModal";
 import { signOutUser, subscribeToAuth, type FirebaseClientUser } from "./firebase";
@@ -32,7 +38,9 @@ import type {
   CustomerStatus,
   DashboardSummary,
   DmTone,
+  Product,
   SettingsConfig,
+  SmartBrainData,
 } from "./types";
 
 const APPS_LIST = [
@@ -43,13 +51,49 @@ const APPS_LIST = [
   { id: "facebook", label: "Facebook" },
 ];
 
-const TOPIC_PRESETS = [
-  { label: "Protein & Supplements", keywords: ["whey protein", "protein", "creatine"], subs: ["Fitness_India", "indianfitness", "Supplements"] },
-  { label: "Home Workouts", keywords: ["home gym", "dumbbells", "resistance bands"], subs: ["homegym", "Fitness", "Fitness_India"] },
-  { label: "Weight Loss", keywords: ["weight loss", "fat loss", "cutting"], subs: ["loseit", "Fitness_India", "TwoXIndia"] },
-  { label: "Running & Recovery", keywords: ["running", "recovery", "soreness"], subs: ["running", "Fitness_India", "Fitness"] },
-  { label: "Yoga & Mobility", keywords: ["yoga", "pilates", "postpartum"], subs: ["yoga", "TwoXIndia", "Fitness"] },
-  { label: "Indian Fitness", keywords: ["whey protein", "creatine", "home gym", "fitness"], subs: ["Fitness_India", "indianfitness", "TwoXIndia"] },
+const SOUTH_STATES = [
+  { id: "Tamil Nadu", short: "Tamil Nadu" },
+  { id: "Karnataka", short: "Karnataka" },
+  { id: "Kerala", short: "Kerala" },
+  { id: "Andhra Pradesh", short: "Andhra Pradesh" },
+];
+
+const HERBALIFE_TOPIC_PRESETS = [
+  {
+    label: "Weight Loss & Formula 1",
+    keywords: ["weight loss", "belly fat", "formula 1", "meal replacement", "inch loss"],
+    subs: ["Chennai", "bangalore", "Kochi", "Fitness_India"],
+  },
+  {
+    label: "Afresh & 3PM Energy",
+    keywords: ["afresh", "fatigue", "3pm crash", "quit chai", "quit coffee", "energy"],
+    subs: ["Chennai", "bengaluru", "Kochi", "andhra_pradesh"],
+  },
+  {
+    label: "Bloating & Herbal Aloe",
+    keywords: ["bloating", "acidity", "aloe", "constipation", "gut health"],
+    subs: ["Fitness_India", "TwoXIndia", "Chennai", "bangalore"],
+  },
+  {
+    label: "Skin Booster & Glow",
+    keywords: ["skin booster", "collagen", "skin glow", "bridal", "hair fall"],
+    subs: ["IndianSkincareAddicts", "TwoXIndia", "Kochi", "Chennai"],
+  },
+  {
+    label: "Joints & Parents Care",
+    keywords: ["joint pain", "knee pain", "calcium", "vitamin d", "cholesterol"],
+    subs: ["Chennai", "bangalore", "Kochi", "andhra_pradesh"],
+  },
+  {
+    label: "PCOS & Postpartum",
+    keywords: ["pcod", "pcos", "postpartum", "personalized protein", "protein"],
+    subs: ["TwoXIndia", "Fitness_India", "bangalore", "Kochi"],
+  },
+  {
+    label: "Sports & H24 Hydration",
+    keywords: ["electrolytes", "hydrat", "running", "marathon", "muscle recovery"],
+    subs: ["Fitness_India", "indianfitness", "bengaluru", "Chennai"],
+  },
 ];
 
 function identityKey(c: Customer): string {
@@ -63,21 +107,29 @@ export function App() {
   const [activeView, setActiveView] = useState<NavView>("inbox");
   const [dashboard, setDashboard] = useState<DashboardSummary | null>(null);
   const [customers, setCustomers] = useState<Customer[]>([]);
+  const [products, setProducts] = useState<Product[]>([]);
+  const [smartBrain, setSmartBrain] = useState<SmartBrainData | null>(null);
   const [calendarEvents, setCalendarEvents] = useState<CalendarEvent[]>([]);
   const [settings, setSettings] = useState<SettingsConfig | null>(null);
 
   const [inboxMode, setInboxMode] = useState<"focus" | "grid">("focus");
   const [focusIndex, setFocusIndex] = useState(0);
-  const [selectedTopics, setSelectedTopics] = useState<string[]>(["Indian Fitness", "Protein & Supplements"]);
+  const [selectedTopics, setSelectedTopics] = useState<string[]>([
+    "Weight Loss & Formula 1",
+    "Afresh & 3PM Energy",
+  ]);
   const [customTopic, setCustomTopic] = useState("");
 
   const [pipelineStatusFilter, setPipelineStatusFilter] = useState<string>("all");
+  const [pipelineStateFilter, setPipelineStateFilter] = useState<string>("all");
   const [searchQuery, setSearchQuery] = useState("");
 
   const [selectedCustomer, setSelectedCustomer] = useState<Customer | null>(null);
   const [drawerCustomer, setDrawerCustomer] = useState<Customer | null>(null);
   const [scheduleCustomer, setScheduleCustomer] = useState<Customer | null>(null);
   const [quickAddOpen, setQuickAddOpen] = useState(false);
+  const [quickProductOpen, setQuickProductOpen] = useState(false);
+  const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [resetModalOpen, setResetModalOpen] = useState(false);
   const [assistantOpen, setAssistantOpen] = useState(false);
   const [tutorialOpen, setTutorialOpen] = useState(() => !localStorage.getItem("stridedesk_tutorial_v1"));
@@ -94,6 +146,8 @@ export function App() {
       if (!user) {
         setDashboard(null);
         setCustomers([]);
+        setProducts([]);
+        setSmartBrain(null);
         setCalendarEvents([]);
         setSettings(null);
       }
@@ -106,7 +160,7 @@ export function App() {
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
-    setTimeout(() => setToast((curr) => (curr === msg ? null : curr)), 4200);
+    setTimeout(() => setToast((curr) => (curr === msg ? null : curr)), 4500);
   }, []);
 
   const closeTutorial = () => {
@@ -126,10 +180,10 @@ export function App() {
       activeView === "inbox"
         ? "new"
         : activeView === "pipeline"
-        ? pipelineStatusFilter
-        : "all";
+          ? pipelineStatusFilter
+          : "all";
 
-    const [dash, list, events, cfg] = await Promise.all([
+    const [dash, list, events, cfg, prods, brain] = await Promise.all([
       api.getDashboard(),
       api.listCustomers({
         status: statusParam,
@@ -137,11 +191,15 @@ export function App() {
       }),
       api.listCalendarEvents(),
       api.getSettings(),
+      api.listProducts(),
+      api.getSmartBrain(),
     ]);
     setDashboard(dash);
     setCustomers(list);
     setCalendarEvents(events);
     setSettings(cfg);
+    setProducts(prods);
+    setSmartBrain(brain);
     if (list.length > 0 && focusIndex >= list.length) {
       setFocusIndex(list.length - 1);
     }
@@ -165,7 +223,7 @@ export function App() {
       if (res.dm_url) {
         window.open(res.dm_url, "_blank", "noopener,noreferrer");
       }
-      showToast(`Message copied & opened @${c.username}! Moved to Saved People → Waiting Reply.`);
+      showToast(`Copied DM & opened @${c.username}! 48h follow-up reminder started.`);
       await refreshAll();
     } catch (err) {
       showToast(`Could not open chat: ${String(err)}`);
@@ -177,10 +235,10 @@ export function App() {
     syncCustomerLocally(updated);
     const label =
       status === "success"
-        ? "Yay! Marked as Bought!"
+        ? "Yay! Marked as Bought + Day-21 shake refill scheduled!"
         : status === "pending"
-        ? "Moved to Waiting Reply."
-        : "Skipped—we won't show them again.";
+          ? "Moved to Waiting Reply."
+          : "Skipped—we won't show them again.";
     showToast(label);
     await refreshAll();
   };
@@ -212,41 +270,71 @@ export function App() {
     setSettings(saved);
   };
 
-  const handleRunLiveScrape = async (overrideSubs?: string[]) => {
+  const toggleTargetState = async (stateName: string) => {
+    if (!settings) return;
+    const curr = settings.target_states?.length
+      ? settings.target_states
+      : SOUTH_STATES.map((s) => s.id);
+    const next = curr.includes(stateName)
+      ? curr.filter((s) => s !== stateName)
+      : [...curr, stateName];
+    if (next.length === 0) {
+      showToast("Keep at least 1 South India state selected!");
+      return;
+    }
+    const saved = await api.saveSettings({ ...settings, target_states: next });
+    setSettings(saved);
+  };
+
+  const handleChangeFreshness = async (days: number) => {
+    if (!settings) return;
+    const saved = await api.saveSettings({ ...settings, max_post_age_days: days });
+    setSettings(saved);
+  };
+
+  const handleRunLiveScrape = async (opts?: { overrideSubs?: string[]; overrideKeywords?: string[] }) => {
     setScouting(true);
     setActiveView("inbox");
     try {
-      const activePresets = TOPIC_PRESETS.filter((p) => selectedTopics.includes(p.label));
-      const mergedKeywords = Array.from(
-        new Set([
-          ...(settings?.target_keywords || []),
-          ...activePresets.flatMap((p) => p.keywords),
-          ...(customTopic.trim() ? [customTopic.trim()] : []),
-        ])
-      );
-      const mergedSubs = overrideSubs
-        ? overrideSubs
+      const activePresets = HERBALIFE_TOPIC_PRESETS.filter((p) => selectedTopics.includes(p.label));
+      const userKws = opts?.overrideKeywords
+        ? opts.overrideKeywords
         : Array.from(
             new Set([
-              ...(settings?.reddit_subreddits || []),
+              ...(customTopic.trim() ? [customTopic.trim()] : []),
+              ...activePresets.flatMap((p) => p.keywords),
+              ...(activePresets.length === 0 && !customTopic.trim() ? settings?.target_keywords || [] : []),
+            ])
+          );
+
+      const mergedSubs = opts?.overrideSubs
+        ? opts.overrideSubs
+        : Array.from(
+            new Set([
               ...activePresets.flatMap((p) => p.subs),
-              ...(customTopic.trim() && /^[A-Za-z0-9_]+$/.test(customTopic.trim())
-                ? [customTopic.trim()]
-                : []),
+              ...(settings?.reddit_subreddits || []),
             ])
           );
 
       const enabled = settings?.enabled_platforms?.length
         ? settings.enabled_platforms
         : ["reddit", "instagram", "x", "threads", "facebook"];
+      const activeStates = settings?.target_states?.length
+        ? settings.target_states
+        : SOUTH_STATES.map((s) => s.id);
+
       const res = await api.runScrape({
         platforms: enabled,
-        keywords: mergedKeywords,
+        keywords: userKws,
         reddit_subreddits: mergedSubs,
         reddit_search_all: settings?.reddit_search_all ?? true,
         limit_per_platform: 10,
         min_intent_score: 25,
+        target_states: activeStates,
+        south_india_only: settings?.south_india_only ?? true,
+        max_age_days: settings?.max_post_age_days ?? 14,
       });
+
       const newlyInserted = res.inserted_customers || [];
       if (newlyInserted.length > 0) {
         const seen = new Set(newlyInserted.map(identityKey));
@@ -258,14 +346,12 @@ export function App() {
       setFocusIndex(0);
       await refreshAll();
       if (res.run.inserted_new > 0) {
-        showToast(`Found ${res.run.inserted_new} new people ready for you!`);
+        showToast(`Found ${res.run.inserted_new} fresh South India buyers!`);
       } else {
-        showToast("Checked all selected apps—try turning on more apps or typing a new topic!");
+        showToast("Checked TN, KA, KL & AP—try adding more topics or relaxing freshness days!");
       }
     } catch (err) {
-      showToast(
-        `Search hit a temporary hiccup (${err instanceof Error ? err.message : "network issue"}). Please try again!`
-      );
+      showToast(`Search hit a snag (${err instanceof Error ? err.message : "network issue"}). Try again!`);
     } finally {
       setScouting(false);
     }
@@ -278,7 +364,7 @@ export function App() {
       const res = await api.loadSampleLeads();
       setFocusIndex(0);
       await refreshAll();
-      showToast(`Added ${res.run.inserted_new} example cards so you can try it out!`);
+      showToast(`Added ${res.run.inserted_new} South India Herbalife demo leads!`);
     } finally {
       setScouting(false);
     }
@@ -306,7 +392,7 @@ export function App() {
       const saved = await api.saveSettings({ ...settings, reddit_subreddits: nextSubs });
       setSettings(saved);
       setAssistantOpen(false);
-      await handleRunLiveScrape(nextSubs);
+      await handleRunLiveScrape({ overrideSubs: nextSubs });
     } else if (act.type === "navigate" && act.payload.view) {
       const view = String(act.payload.view);
       setActiveView(view === "scout" ? "settings" : (view as NavView));
@@ -324,6 +410,7 @@ export function App() {
       const id = Number(act.payload.customer_id);
       const idx = customers.findIndex((x) => x.id === id);
       if (idx >= 0) {
+        setActiveView("inbox");
         setFocusIndex(idx);
         setSelectedCustomer(customers[idx]);
         setAssistantOpen(false);
@@ -337,16 +424,7 @@ export function App() {
 
   if (!authReady) {
     return (
-      <div
-        style={{
-          minHeight: "100vh",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-          color: "var(--ink-secondary)",
-          fontWeight: 600,
-        }}
-      >
+      <div style={{ minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center", color: "var(--ink-secondary)", fontWeight: 600 }}>
         Loading StrideDesk...
       </div>
     );
@@ -363,13 +441,21 @@ export function App() {
   };
 
   const visiblePipelineCustomers =
-    activeView === "pipeline" && pipelineStatusFilter === "all"
-      ? customers.filter((c) => c.status !== "new")
+    activeView === "pipeline"
+      ? customers.filter((c) => {
+          const statusOk = pipelineStatusFilter === "all" ? c.status !== "new" : true;
+          const stateOk = pipelineStateFilter === "all" ? true : c.region_state === pipelineStateFilter;
+          return statusOk && stateOk;
+        })
       : customers;
 
   const counts = dashboard?.counts_by_status || {};
   const curr = settings?.currency_symbol || "₹";
   const enabledApps = settings?.enabled_platforms || ["reddit", "instagram", "x", "threads", "facebook"];
+  const activeStates = settings?.target_states?.length
+    ? settings.target_states
+    : SOUTH_STATES.map((s) => s.id);
+  const maxAgeDays = settings?.max_post_age_days ?? 14;
   const activeFocusCustomer =
     activeView === "inbox" && customers.length > 0
       ? customers[Math.max(0, Math.min(focusIndex, customers.length - 1))]
@@ -381,21 +467,48 @@ export function App() {
         activeView={activeView}
         onSelectView={setActiveView}
         dashboard={dashboard}
-        brandName={settings?.brand_name || "Fitness Marketing"}
+        productsCount={products.length}
+        brandName={settings?.brand_name || "Herbalife South India"}
         userEmail={firebaseUser.email || firebaseUser.displayName || ""}
+        onQuickAddProduct={() => {
+          setEditingProduct(null);
+          setQuickProductOpen(true);
+        }}
         onOpenAssistant={() => setAssistantOpen(true)}
         onOpenTutorial={() => setTutorialOpen(true)}
         onSignOut={() => signOutUser()}
       />
 
       <main className="page-container">
+        {activeView === "brain" && (
+          <SmartBrainView
+            brain={smartBrain}
+            scouting={scouting}
+            onFindLeadsNow={() => handleRunLiveScrape()}
+            onOpenLead={(c) => setDrawerCustomer(c)}
+            onSendDm={handleOpenDm}
+            onSendFollowup={async (c) => {
+              await api.recordFollowup(c.id);
+              if (c.dm_url) window.open(c.dm_url, "_blank", "noopener,noreferrer");
+              showToast(`Logged follow-up nudge for @${c.username}!`);
+              await refreshAll();
+            }}
+            onFilterState={(stateName) => {
+              setPipelineStateFilter(stateName);
+              setPipelineStatusFilter("all");
+              setActiveView("pipeline");
+            }}
+          />
+        )}
+
         {activeView === "inbox" && (
           <>
             <div className="desk-header">
               <div>
                 <h1>Today&apos;s Customers</h1>
                 <p>
-                  Tap the apps to search below, press <strong>Find 10 New People</strong>, and send a message!
+                  Focused strictly on <strong>{activeStates.join(", ")}</strong> · fresh within{" "}
+                  <strong>{maxAgeDays === 1 ? "24 hours" : `${maxAgeDays} days`}</strong>
                 </p>
               </div>
               <div className="desk-actions">
@@ -406,11 +519,22 @@ export function App() {
                   disabled={scouting}
                 >
                   <Play size={14} />
-                  {scouting ? "Searching Apps..." : "Find 10 New People"}
+                  {scouting ? "Searching..." : "Find 10 New People"}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-soft"
+                  onClick={() => {
+                    setEditingProduct(null);
+                    setQuickProductOpen(true);
+                  }}
+                >
+                  <PackagePlus size={14} />
+                  + Add Product
                 </button>
                 <button type="button" className="btn" onClick={() => setQuickAddOpen(true)}>
                   <PlusCircle size={14} />
-                  + Add Someone
+                  + Add Person
                 </button>
                 {customers.length > 0 && (
                   <button type="button" className="btn" onClick={() => setResetModalOpen(true)}>
@@ -421,65 +545,107 @@ export function App() {
               </div>
             </div>
 
-            <div className="summary-strip">
-              <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                <span style={{ fontSize: 12.5, fontWeight: 700, color: "var(--ink-secondary)" }}>
-                  Apps to search:
-                </span>
-                {APPS_LIST.map((appItem) => {
-                  const active = enabledApps.includes(appItem.id);
-                  return (
-                    <button
-                      key={appItem.id}
-                      type="button"
-                      className={`pill-btn ${active ? "active" : ""}`}
-                      style={{
-                        padding: "5px 11px",
-                        fontSize: 12.5,
-                        display: "inline-flex",
-                        alignItems: "center",
-                        gap: 5,
-                      }}
-                      onClick={() => toggleApp(appItem.id)}
-                    >
-                      {active && <Check size={12} />}
-                      {appItem.label}
-                    </button>
-                  );
-                })}
+            {/* Target States, Apps, Freshness & View Mode */}
+            <div className="summary-strip" style={{ flexDirection: "column", alignItems: "stretch", gap: 10 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                  <span style={{ fontSize: 12, fontWeight: 700, color: "var(--ink-secondary)", display: "inline-flex", alignItems: "center", gap: 4 }}>
+                    <MapPin size={13} color="var(--accent)" /> States:
+                  </span>
+                  {SOUTH_STATES.map((st) => {
+                    const active = activeStates.includes(st.id);
+                    return (
+                      <button
+                        key={st.id}
+                        type="button"
+                        className={`pill-btn ${active ? "active" : ""}`}
+                        style={{ padding: "4px 10px", fontSize: 12, display: "inline-flex", alignItems: "center", gap: 4 }}
+                        onClick={() => toggleTargetState(st.id)}
+                      >
+                        {active && <Check size={11} />}
+                        {st.short}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                  <span style={{ fontSize: 12, fontWeight: 700, color: "var(--ink-secondary)", display: "inline-flex", alignItems: "center", gap: 4 }}>
+                    <Clock size={13} /> Freshness:
+                  </span>
+                  <select
+                    value={maxAgeDays}
+                    onChange={(e) => handleChangeFreshness(Number(e.target.value))}
+                    style={{
+                      padding: "4px 10px",
+                      borderRadius: 999,
+                      border: "1px solid var(--border-strong)",
+                      fontSize: 12,
+                      background: "#fff",
+                      fontWeight: 600,
+                    }}
+                  >
+                    <option value={1}>Last 24h</option>
+                    <option value={3}>Last 3 days</option>
+                    <option value={7}>Last 7 days</option>
+                    <option value={14}>Last 14 days</option>
+                    <option value={30}>Last 30 days</option>
+                  </select>
+                </div>
               </div>
 
-              {customers.length > 0 && (
-                <div style={{ display: "flex", gap: 6 }}>
-                  <button
-                    type="button"
-                    className={`btn btn-sm ${inboxMode === "focus" ? "btn-soft" : ""}`}
-                    onClick={() => setInboxMode("focus")}
-                  >
-                    <Square size={13} /> One by One
-                  </button>
-                  <button
-                    type="button"
-                    className={`btn btn-sm ${inboxMode === "grid" ? "btn-soft" : ""}`}
-                    onClick={() => setInboxMode("grid")}
-                  >
-                    <LayoutGrid size={13} /> See All ({customers.length})
-                  </button>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                  <span style={{ fontSize: 12, fontWeight: 700, color: "var(--ink-secondary)" }}>Apps:</span>
+                  {APPS_LIST.map((appItem) => {
+                    const active = enabledApps.includes(appItem.id);
+                    return (
+                      <button
+                        key={appItem.id}
+                        type="button"
+                        className={`pill-btn ${active ? "active" : ""}`}
+                        style={{ padding: "4px 10px", fontSize: 12, display: "inline-flex", alignItems: "center", gap: 4 }}
+                        onClick={() => toggleApp(appItem.id)}
+                      >
+                        {active && <Check size={11} />}
+                        {appItem.label}
+                      </button>
+                    );
+                  })}
                 </div>
-              )}
+
+                {customers.length > 0 && (
+                  <div style={{ display: "flex", gap: 6 }}>
+                    <button
+                      type="button"
+                      className={`btn btn-sm ${inboxMode === "focus" ? "btn-soft" : ""}`}
+                      onClick={() => setInboxMode("focus")}
+                    >
+                      <Square size={13} /> One by One
+                    </button>
+                    <button
+                      type="button"
+                      className={`btn btn-sm ${inboxMode === "grid" ? "btn-soft" : ""}`}
+                      onClick={() => setInboxMode("grid")}
+                    >
+                      <LayoutGrid size={13} /> See All ({customers.length})
+                    </button>
+                  </div>
+                )}
+              </div>
             </div>
 
             {scouting ? (
               <SearchProgressCard platforms={enabledApps} />
             ) : customers.length === 0 ? (
               <div className="welcome-card">
-                <h2>Who should we find today?</h2>
+                <h2>Who should we find in South India today?</h2>
                 <p>
-                  Pick the fitness topics you want below, then click <strong>Find 10 People Looking to Buy</strong>. We&apos;ll search Reddit, Instagram, X, Threads &amp; Facebook and write a friendly message for each one!
+                  Select the Herbalife goals below, press <strong>Find 10 People Looking to Buy</strong>, and StrideDesk hunts fresh leads strictly inside Tamil Nadu, Karnataka, Kerala &amp; Andhra Pradesh!
                 </p>
 
                 <div className="topic-grid">
-                  {TOPIC_PRESETS.map((tp) => {
+                  {HERBALIFE_TOPIC_PRESETS.map((tp) => {
                     const active = selectedTopics.includes(tp.label);
                     return (
                       <button
@@ -497,14 +663,14 @@ export function App() {
                 <input
                   style={{
                     width: "100%",
-                    maxWidth: 420,
+                    maxWidth: 460,
                     padding: "10px 15px",
                     borderRadius: 999,
                     border: "1px solid var(--border-strong)",
                     textAlign: "center",
-                    fontSize: 13.5,
+                    fontSize: 14,
                   }}
-                  placeholder="Or type any topic or city (e.g. postpartum, bangalore, kettlebell)"
+                  placeholder="Or type any Herbalife goal or city (e.g. skin booster, koimbatore, cholesterol)"
                   value={customTopic}
                   onChange={(e) => setCustomTopic(e.target.value)}
                   onKeyDown={(e) => {
@@ -523,7 +689,7 @@ export function App() {
                     disabled={scouting}
                   >
                     <Play size={16} />
-                    {scouting ? "Searching Social Apps..." : "Find 10 People Looking to Buy"}
+                    {scouting ? "Searching South India..." : "Find 10 People Looking to Buy"}
                   </button>
                   <button
                     type="button"
@@ -535,7 +701,7 @@ export function App() {
                   </button>
                 </div>
 
-                <div style={{ display: "flex", gap: 14, marginTop: 6, fontSize: 13 }}>
+                <div style={{ display: "flex", gap: 14, flexWrap: "wrap", justifyContent: "center", marginTop: 6, fontSize: 13 }}>
                   <button
                     type="button"
                     style={{
@@ -551,7 +717,7 @@ export function App() {
                     onClick={handleLoadSamples}
                     disabled={scouting}
                   >
-                    <Sparkles size={13} /> Try 5 example cards first
+                    <Sparkles size={13} /> Try 5 South India Herbalife demos
                   </button>
                   <button
                     type="button"
@@ -620,6 +786,28 @@ export function App() {
           </>
         )}
 
+        {activeView === "products" && (
+          <ProductsView
+            products={products}
+            currencySymbol={curr}
+            onQuickAdd={() => {
+              setEditingProduct(null);
+              setQuickProductOpen(true);
+            }}
+            onEditProduct={(p) => {
+              setEditingProduct(p);
+              setQuickProductOpen(true);
+            }}
+            onSearchForProduct={(p) => {
+              const prodTerms = p.keywords.length > 0 ? p.keywords.slice(0, 5) : [p.name];
+              setCustomTopic(prodTerms[0]);
+              handleRunLiveScrape({ overrideKeywords: prodTerms });
+            }}
+            onProductsChanged={setProducts}
+            onNotify={showToast}
+          />
+        )}
+
         {activeView === "pipeline" && (
           <>
             <div className="desk-header">
@@ -632,28 +820,49 @@ export function App() {
               </div>
               <div className="desk-actions">
                 <button type="button" className="btn" onClick={() => setQuickAddOpen(true)}>
-                  <PlusCircle size={14} /> + Add Someone
+                  <PlusCircle size={14} /> + Add Person
                 </button>
               </div>
             </div>
 
-            <div className="filter-bar">
-              <div className="filter-pills">
-                {[
-                  { id: "all", label: "Everyone" },
-                  { id: "pending", label: `Waiting Reply (${counts.pending || 0})` },
-                  { id: "call_scheduled", label: `Calls Booked (${counts.call_scheduled || 0})` },
-                  { id: "success", label: `Bought! (${counts.success || 0})` },
-                  { id: "rejected", label: `Skipped (${counts.rejected || 0})` },
-                ].map((f) => (
+            <div className="filter-bar" style={{ gap: 10 }}>
+              <div style={{ display: "flex", flexDirection: "column", gap: 6, flex: 1 }}>
+                <div className="filter-pills">
+                  {[
+                    { id: "all", label: "Everyone" },
+                    { id: "pending", label: `Waiting Reply (${counts.pending || 0})` },
+                    { id: "call_scheduled", label: `Calls Booked (${counts.call_scheduled || 0})` },
+                    { id: "success", label: `Bought! (${counts.success || 0})` },
+                    { id: "rejected", label: `Skipped (${counts.rejected || 0})` },
+                  ].map((f) => (
+                    <button
+                      key={f.id}
+                      className={`pill-btn ${pipelineStatusFilter === f.id ? "active" : ""}`}
+                      onClick={() => setPipelineStatusFilter(f.id)}
+                    >
+                      {f.label}
+                    </button>
+                  ))}
+                </div>
+                <div className="filter-pills">
                   <button
-                    key={f.id}
-                    className={`pill-btn ${pipelineStatusFilter === f.id ? "active" : ""}`}
-                    onClick={() => setPipelineStatusFilter(f.id)}
+                    className={`pill-btn ${pipelineStateFilter === "all" ? "active" : ""}`}
+                    style={{ fontSize: 11.5, padding: "4px 10px" }}
+                    onClick={() => setPipelineStateFilter("all")}
                   >
-                    {f.label}
+                    All States
                   </button>
-                ))}
+                  {SOUTH_STATES.map((s) => (
+                    <button
+                      key={s.id}
+                      className={`pill-btn ${pipelineStateFilter === s.id ? "active" : ""}`}
+                      style={{ fontSize: 11.5, padding: "4px 10px" }}
+                      onClick={() => setPipelineStateFilter(s.id)}
+                    >
+                      {s.short}
+                    </button>
+                  ))}
+                </div>
               </div>
 
               <div className="search-input-wrap">
@@ -668,9 +877,9 @@ export function App() {
 
             {visiblePipelineCustomers.length === 0 ? (
               <div className="welcome-card">
-                <h2>No saved customers in this tab yet</h2>
+                <h2>No saved customers in this filter yet</h2>
                 <p>
-                  Go to <strong>Today&apos;s Customers</strong>, send a message or book a call, and people will automatically organize themselves right here.
+                  Go to <strong>Today&apos;s Customers</strong>, send a message or book a call, and prospects automatically organize themselves here.
                 </p>
                 <button className="btn btn-primary" onClick={() => setActiveView("inbox")}>
                   Go to Today&apos;s Customers
@@ -712,7 +921,7 @@ export function App() {
             <div className="desk-header">
               <div>
                 <h1>My Calendar</h1>
-                <p>Your upcoming customer calls—1 tap to add them to Google Calendar or your phone.</p>
+                <p>Upcoming discovery calls &amp; Day-21 shake refill check-ins (all times in IST).</p>
               </div>
             </div>
             <CalendarView
@@ -735,7 +944,7 @@ export function App() {
             <div className="desk-header">
               <div>
                 <h1>My Shop &amp; Setup</h1>
-                <p>Manage your fitness products, search topics, and spreadsheet backups.</p>
+                <p>Manage Herbalife products, South India regions, freshness rules, and backups.</p>
               </div>
             </div>
             <SettingsHub
@@ -794,6 +1003,21 @@ export function App() {
           onClose={() => setQuickAddOpen(false)}
           onAdded={async (msg) => {
             showToast(msg);
+            await refreshAll();
+          }}
+        />
+      )}
+
+      {quickProductOpen && (
+        <QuickProductModal
+          editingProduct={editingProduct}
+          currencySymbol={curr}
+          onClose={() => {
+            setQuickProductOpen(false);
+            setEditingProduct(null);
+          }}
+          onSaved={async (prod, isEdit) => {
+            showToast(isEdit ? `Updated "${prod.name}".` : `Added "${prod.name}"!`);
             await refreshAll();
           }}
         />

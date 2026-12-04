@@ -1,29 +1,164 @@
-"""Scout: Grok-style smart virtual assistant, intent scorer, competitor detector, and DM drafter."""
+"""Smart Intelligence Engine: South India geo-NLP (Dravidian code-mix), Herbalife matcher,
+Golden-Hour decay scoring, 3-step SalesBot persuasion, Objection Buster, and Smart Brain."""
 
 from __future__ import annotations
 
 import json
 import re
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
 import httpx
 from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session
 
-from backend.models import CalendarEvent, Customer, Product, ScrapeRun
+from backend.models import AppSetting, CalendarEvent, Customer, Product, ScrapeRun
+
+SOUTH_INDIA_STATES = ["Tamil Nadu", "Karnataka", "Kerala", "Andhra Pradesh"]
+
+STATE_LOCATION_SIGNALS: dict[str, dict[str, Any]] = {
+    "Tamil Nadu": {
+        "cities": {
+            "chennai": "Chennai",
+            "madras": "Chennai",
+            "coimbatore": "Coimbatore",
+            "kovai": "Coimbatore",
+            "madurai": "Madurai",
+            "trichy": "Trichy",
+            "tiruchirappalli": "Trichy",
+            "salem": "Salem",
+            "erode": "Erode",
+            "tiruppur": "Tiruppur",
+            "vellore": "Vellore",
+            "thanjavur": "Thanjavur",
+            "thoothukudi": "Thoothukudi",
+            "nagercoil": "Nagercoil",
+            "hosur": "Hosur",
+            "kanchipuram": "Kanchipuram",
+            "tambaram": "Chennai",
+            "anna nagar": "Chennai",
+            "velachery": "Chennai",
+            "adyar": "Chennai",
+            "t nagar": "Chennai",
+            "omr": "Chennai",
+            "porur": "Chennai",
+            "mylapore": "Chennai",
+        },
+        "state_terms": ["tamil nadu", "tamilnadu", "tamil", "pondicherry", "puducherry"],
+        "subs": {"chennai", "tamilnadu", "coimbatore", "madurai", "kollywood", "tamil_nadu"},
+        "dialect": ["anna", "akka", "machan", "machi", "nanba", "thalaiva", "vanakkam", "konjam", "romba", "nalla", "saapadu", "da", "bro chennai"],
+        "greeting": "Vanakkam",
+    },
+    "Karnataka": {
+        "cities": {
+            "bengaluru": "Bengaluru",
+            "bangalore": "Bengaluru",
+            "blr": "Bengaluru",
+            "mysuru": "Mysuru",
+            "mysore": "Mysuru",
+            "mangaluru": "Mangaluru",
+            "mangalore": "Mangaluru",
+            "hubballi": "Hubballi",
+            "hubli": "Hubballi",
+            "dharwad": "Dharwad",
+            "belagavi": "Belagavi",
+            "belgaum": "Belagavi",
+            "udupi": "Udupi",
+            "tumkur": "Tumakuru",
+            "tumakuru": "Tumakuru",
+            "whitefield": "Bengaluru",
+            "indiranagar": "Bengaluru",
+            "koramangala": "Bengaluru",
+            "jayanagar": "Bengaluru",
+            "hsr layout": "Bengaluru",
+            "btm layout": "Bengaluru",
+            "electronic city": "Bengaluru",
+            "marathahalli": "Bengaluru",
+            "yelahanka": "Bengaluru",
+            "malleshwaram": "Bengaluru",
+        },
+        "state_terms": ["karnataka", "kannada", "namma bengaluru"],
+        "subs": {"bangalore", "bengaluru", "karnataka", "mysore", "mangalore", "bengaluruspeaks"},
+        "dialect": ["maga", "guru", "machaa", "sakkath", "beku", "illa", "namaskara", "kelsa", "tumba", "blr"],
+        "greeting": "Namaskara",
+    },
+    "Kerala": {
+        "cities": {
+            "kochi": "Kochi",
+            "cochin": "Kochi",
+            "ernakulam": "Kochi",
+            "thiruvananthapuram": "Thiruvananthapuram",
+            "trivandrum": "Thiruvananthapuram",
+            "kozhikode": "Kozhikode",
+            "calicut": "Kozhikode",
+            "thrissur": "Thrissur",
+            "kollam": "Kollam",
+            "kannur": "Kannur",
+            "palakkad": "Palakkad",
+            "kottayam": "Kottayam",
+            "alappuzha": "Alappuzha",
+            "malappuram": "Malappuram",
+            "kakkanad": "Kochi",
+            "edappally": "Kochi",
+            "infopark": "Kochi",
+            "technopark": "Thiruvananthapuram",
+        },
+        "state_terms": ["kerala", "malayalam", "mallu", "malayali"],
+        "subs": {"kerala", "kochi", "trivandrum", "malayalam", "teensofkerala", "coconaad"},
+        "dialect": ["cheta", "chetta", "chechi", "mwone", "mone", "adipoli", "poli", "naattil", "namaskaram", "kurachu", "njan"],
+        "greeting": "Namaskaram",
+    },
+    "Andhra Pradesh": {
+        "cities": {
+            "visakhapatnam": "Visakhapatnam",
+            "vizag": "Visakhapatnam",
+            "vijayawada": "Vijayawada",
+            "guntur": "Guntur",
+            "tirupati": "Tirupati",
+            "nellore": "Nellore",
+            "kakinada": "Kakinada",
+            "rajahmundry": "Rajahmundry",
+            "kurnool": "Kurnool",
+            "anantapur": "Anantapur",
+            "kadapa": "Kadapa",
+            "amaravati": "Amaravati",
+            "ongole": "Ongole",
+            "eluru": "Eluru",
+            "srikakulam": "Srikakulam",
+            "vizianagaram": "Vizianagaram",
+            "bhimavaram": "Bhimavaram",
+        },
+        "state_terms": ["andhra pradesh", "andhra", "seemandhra", "rayalaseema", "telugu"],
+        "subs": {"andhra_pradesh", "andhrapradesh", "visakhapatnam", "vizag", "vijayawada", "tirupati", "telugu", "ni_bondha"},
+        "dialect": ["garu", "annaya", "akkaya", "tammudu", "bava", "bagundi", "kavali", "namaste", "manchi", "chala"],
+        "greeting": "Namaskaram",
+    },
+}
+
+OUTSIDE_INDIA_AND_GLOBAL_TERMS = [
+    "delhi", "new delhi", "ncr", "gurgaon", "gurugram", "noida", "faridabad", "ghaziabad",
+    "mumbai", "navi mumbai", "thane", "bandra", "andheri", "pune", "nagpur", "nashik",
+    "kolkata", "calcutta", "ahmedabad", "surat", "vadodara", "jaipur", "udaipur",
+    "chandigarh", "ludhiana", "amritsar", "lucknow", "kanpur", "varanasi", "indore",
+    "bhopal", "patna", "guwahati", "bhubaneswar", "hyderabad", "secunderabad", "telangana",
+    "usa", "u.s.", "united states", "new york", "nyc", "los angeles", "chicago", "texas",
+    "california", "london", "uk", "manchester", "toronto", "canada", "vancouver", "sydney",
+    "melbourne", "australia", "dubai", "uae", "singapore", "walmart", "target", "costco",
+    "gnc usa", "fda", "nhs", "zip code", "pounds", "lbs",
+]
 
 HIGH_INTENT_PHRASES = [
     ("looking for", 26),
     ("recommendations", 26),
     ("recommend", 22),
     ("anyone tried", 24),
+    ("anyone using", 22),
     ("what should i buy", 28),
     ("worth buying", 26),
     ("worth it", 22),
     ("need help", 18),
-    ("struggling with", 20),
-    ("tired of", 18),
+    ("struggling with", 22),
+    ("tired of", 20),
     ("switch from", 22),
     ("suggestions", 22),
     ("best ", 14),
@@ -34,10 +169,11 @@ HIGH_INTENT_PHRASES = [
     ("which one", 20),
     ("review", 14),
     ("honest opinion", 20),
-    ("in india", 16),
-    ("₹", 16),
     ("under 2", 14),
     ("under 1", 14),
+    ("under 3", 14),
+    ("under 4", 14),
+    ("₹", 14),
     ("should i", 22),
     ("can i", 16),
     ("i need", 20),
@@ -47,75 +183,100 @@ HIGH_INTENT_PHRASES = [
     ("confused between", 22),
     ("which is better", 22),
     ("please suggest", 22),
+    ("how to lose", 20),
+    ("how to reduce", 20),
 ]
 
-FITNESS_SIGNALS = [
-    ("protein", 14, "Clean Nutrition & Protein"),
-    ("whey", 16, "Clean Nutrition & Protein"),
-    ("creatine", 16, "Muscle & Strength"),
-    ("pre-workout", 16, "Daily Energy & Pre-Workout"),
-    ("preworkout", 16, "Daily Energy & Pre-Workout"),
-    ("dumbbell", 16, "Home Gym Setup"),
-    ("dumbbells", 16, "Home Gym Setup"),
-    ("kettlebell", 16, "Home Gym Setup"),
-    ("home gym", 18, "Home Gym Setup"),
-    ("resistance band", 18, "Home Gym Setup"),
-    ("bands", 12, "Home Gym Setup"),
-    ("weight loss", 15, "Weight Loss & Conditioning"),
-    ("lose weight", 15, "Weight Loss & Conditioning"),
-    ("fat loss", 15, "Weight Loss & Conditioning"),
-    ("cutting", 12, "Weight Loss & Conditioning"),
-    ("soreness", 15, "Recovery & Mobility"),
-    ("recovery", 14, "Recovery & Mobility"),
-    ("magnesium", 14, "Recovery & Mobility"),
-    ("bloat", 16, "Clean Nutrition & Protein"),
-    ("bloating", 18, "Clean Nutrition & Protein"),
-    ("pcod", 16, "Recovery & Mobility"),
-    ("pcos", 16, "Recovery & Mobility"),
-    ("trustified", 18, "Clean Nutrition & Protein"),
-    ("vegetarian", 12, "Clean Nutrition & Protein"),
-    ("workout", 10, "General Fitness"),
-    ("gym", 10, "Muscle & Strength"),
-    ("running", 12, "Running & Endurance"),
-    ("shoes", 10, "Running & Endurance"),
-    ("5k", 12, "Running & Endurance"),
-    ("10k", 12, "Running & Endurance"),
-    ("postpartum", 16, "Recovery & Mobility"),
-    ("pilates", 12, "Recovery & Mobility"),
-    ("strength", 12, "Muscle & Strength"),
-    ("muscle", 12, "Muscle & Strength"),
-    ("energy", 10, "Daily Energy & Pre-Workout"),
+WELLNESS_SIGNALS = [
+    ("formula 1", 20, "Weight Management & Meals"),
+    ("herbalife", 20, "Weight Management & Meals"),
+    ("afresh", 20, "Energy & Tea/Coffee Swap"),
+    ("personalized protein", 20, "Protein & Toning"),
+    ("skin booster", 20, "Skin, Hair & Bridal Glow"),
+    ("collagen", 18, "Skin, Hair & Bridal Glow"),
+    ("skin glow", 18, "Skin, Hair & Bridal Glow"),
+    ("dull skin", 16, "Skin, Hair & Bridal Glow"),
+    ("hair fall", 15, "Skin, Hair & Bridal Glow"),
+    ("herbal aloe", 20, "Digestive Wellness"),
+    ("aloe", 14, "Digestive Wellness"),
+    ("acidity", 18, "Digestive Wellness"),
+    ("bloating", 18, "Digestive Wellness"),
+    ("bloat", 16, "Digestive Wellness"),
+    ("constipation", 18, "Digestive & Gut Cleanse"),
+    ("gut health", 16, "Digestive & Gut Cleanse"),
+    ("cell-u-loss", 20, "Contour & Fluid Balance"),
+    ("water retention", 18, "Contour & Fluid Balance"),
+    ("puffy", 14, "Contour & Fluid Balance"),
+    ("inch loss", 18, "Protein & Toning"),
+    ("belly fat", 18, "Weight Management & Meals"),
+    ("weight loss", 18, "Weight Management & Meals"),
+    ("lose weight", 18, "Weight Management & Meals"),
+    ("fat loss", 18, "Weight Management & Meals"),
+    ("postpartum", 18, "Weight Management & Meals"),
+    ("pcod", 18, "Weight Management & Meals"),
+    ("pcos", 18, "Weight Management & Meals"),
+    ("quit chai", 16, "Energy & Tea/Coffee Swap"),
+    ("quit tea", 16, "Energy & Tea/Coffee Swap"),
+    ("quit coffee", 16, "Energy & Tea/Coffee Swap"),
+    ("3pm crash", 18, "Energy & Tea/Coffee Swap"),
+    ("energy crash", 18, "Energy & Tea/Coffee Swap"),
+    ("fatigue", 15, "Energy & Tea/Coffee Swap"),
+    ("tired", 12, "Energy & Tea/Coffee Swap"),
+    ("joint pain", 18, "Joint & Mobility Care"),
+    ("knee pain", 18, "Joint & Mobility Care"),
+    ("stairs", 14, "Joint & Mobility Care"),
+    ("cholesterol", 18, "Heart & Cholesterol Care"),
+    ("triglycerides", 16, "Heart & Brain Wellness"),
+    ("omega 3", 16, "Heart & Brain Wellness"),
+    ("hydrat", 15, "Sports & Summer Hydration"),
+    ("electrolyte", 16, "Sports & Summer Hydration"),
+    ("cramps", 15, "Sports & Summer Hydration"),
+    ("marathon", 15, "Sports & Summer Hydration"),
+    ("10k", 14, "Sports & Summer Hydration"),
+    ("5k", 14, "Sports & Summer Hydration"),
+    ("soreness", 15, "Sports & Muscle Recovery"),
+    ("recovery", 14, "Sports & Muscle Recovery"),
+    ("calcium", 15, "Bone & Daily Micronutrients"),
+    ("vitamin d", 15, "Bone & Daily Micronutrients"),
+    ("multivitamin", 14, "Bone & Daily Micronutrients"),
+    ("immunity", 14, "Ayurveda Immunity & Stress"),
+    ("brain fog", 15, "Ayurveda Immunity & Stress"),
+    ("picky eater", 18, "Family & Kids Nutrition"),
+    ("dinoshake", 18, "Family & Kids Nutrition"),
+    ("protein", 13, "Protein & Toning"),
+    ("whey", 13, "Protein & Toning"),
+    ("creatine", 13, "Sports & Muscle Recovery"),
+    ("meal replacement", 18, "Weight Management & Meals"),
+    ("workout", 10, "Sports & Muscle Recovery"),
+    ("gym", 10, "Sports & Muscle Recovery"),
+    ("running", 11, "Sports & Summer Hydration"),
+    ("yoga", 11, "Wellness & Mobility"),
+    ("pilates", 11, "Wellness & Mobility"),
+]
+
+LIFE_EVENT_PATTERNS = [
+    ("Bridal / Wedding Prep", ("bridal", "wedding", "bride", "marriage", "engagement", "sangeet")),
+    ("Postpartum Recovery", ("postpartum", "after delivery", "c-section", "c section", "after pregnancy", "new mom")),
+    ("PCOS / Hormonal Balance", ("pcos", "pcod", "thyroid", "hormonal", "irregular period")),
+    ("Office Fatigue & Chai Swap", ("3pm", "office", "desk job", "tea addiction", "chai", "quit coffee", "slump", "night shift")),
+    ("Digestive Relief", ("acidity", "bloating", "bloat", "constipation", "acid reflux", "gas trouble", "gut")),
+    ("Parents Knee & Joint Care", ("mother knee", "father knee", "parents", "knee pain", "joint pain", "stairs")),
+    ("Sports & Race Prep", ("marathon", "10k", "5k", "cricket", "badminton", "cycling", "dehydration", "cramps")),
+    ("Kids Nutrition", ("picky eater", "fussy eater", "kids nutrition", "school", "child weight")),
 ]
 
 COMPETITOR_BRANDS = [
-    "MuscleBlaze",
-    "Optimum Nutrition",
-    "Avvatar",
-    "Nakpro",
-    "Isopure",
-    "Myprotein",
-    "Asitis",
-    "As-It-Is",
-    "The Whole Truth",
-    "Whole Truth",
-    "Superyou",
-    "Cosmix",
-    "GNC",
-    "Wellcore",
-    "Boldfit",
-    "Decathlon",
-    "Amul",
-    "Atom",
-    "Fuel One",
+    "Ensure", "Protinex", "Amway Nutrilite", "Kapiva", "Oziva", "Cosmix", "The Whole Truth",
+    "Whole Truth", "MuscleBlaze", "Optimum Nutrition", "Wellbeing Nutrition", "Fast&Up",
+    "Avvatar", "Nakpro", "Isopure", "Myprotein", "GNC", "Amul", "Ensure Diabetes",
 ]
 
 SPAM_PENALTIES = [
     ("use my code", 45),
-    ("link in bio", 35),
+    ("link in bio", 38),
     ("dm me for coaching", 45),
-    ("comment \"coach\"", 45),
-    ("comment coach", 40),
-    ("shop now", 35),
+    ("dm to order", 45),
+    ("shop now", 38),
     ("free giveaway", 40),
     ("crypto", 60),
     ("onlyfans", 70),
@@ -130,27 +291,124 @@ SPAM_PENALTIES = [
     ("top 7 ", 35),
     ("top 10 ", 35),
     ("brands compared", 35),
-    ("join wtf", 40),
     ("is now live", 35),
     ("our wide selection", 40),
     ("sebi", 55),
     ("research analyst", 55),
     ("stock", 35),
+    ("distributor id", 35),
+    ("become an associate", 40),
+    ("work from home income", 50),
 ]
 
 RECIPE_OR_MEME_PENALTIES = [
     ("recipe", 24),
     ("thai red curry", 26),
-    ("cook ", 16),
     ("ingredients:", 22),
     ("meme", 25),
     ("shitpost", 30),
-    ("import", 24),
     ("quick-commerce", 28),
-    ("share of", 22),
-    ("80-90%", 25),
     ("dairy superpower", 28),
 ]
+
+
+def _word_hit(text_lower: str, phrase: str) -> bool:
+    escaped = re.escape(phrase.lower())
+    return bool(re.search(rf"(?<![a-z0-9]){escaped}(?![a-z0-9])", text_lower))
+
+
+def detect_south_india_location(
+    text: str,
+    source_hint: str = "",
+    target_states: Optional[list[str]] = None,
+) -> dict[str, Any]:
+    """
+    Harrigin-style text geocoding + DravidianCodeMix (arXiv:2106.09460) cue detector.
+    Strictly identifies Tamil Nadu, Karnataka, Kerala, and Andhra Pradesh posts while flagging outside regions.
+    """
+    combined = f"{text or ''} {source_hint or ''}".lower()
+    allowed = list(target_states) if target_states else list(SOUTH_INDIA_STATES)
+
+    best_state = ""
+    best_city = ""
+    best_score = 0
+    matched_signals: list[str] = []
+    dialect_cues: list[str] = []
+
+    sub_match = re.search(r"r/([a-z0-9_]+)", combined)
+    sub_name = sub_match.group(1) if sub_match else ""
+
+    for state, cfg in STATE_LOCATION_SIGNALS.items():
+        pts = 0
+        found_city = ""
+        state_signals: list[str] = []
+        state_dialects: list[str] = []
+
+        if sub_name and sub_name in cfg["subs"]:
+            pts += 45
+            state_signals.append(f"r/{sub_name}")
+
+        for city_key, city_canon in cfg["cities"].items():
+            if _word_hit(combined, city_key):
+                pts += 35
+                if not found_city:
+                    found_city = city_canon
+                state_signals.append(city_canon)
+
+        for st_term in cfg["state_terms"]:
+            if _word_hit(combined, st_term):
+                pts += 30
+                state_signals.append(state)
+
+        for d_tok in cfg["dialect"]:
+            if _word_hit(combined, d_tok):
+                pts += 12
+                if d_tok not in state_dialects:
+                    state_dialects.append(d_tok)
+
+        if pts > best_score:
+            best_score = pts
+            best_state = state
+            best_city = found_city
+            matched_signals = state_signals[:4]
+            dialect_cues = state_dialects[:4]
+
+    # Explicit Indian fitness/women hubs boost when no outside region conflicts
+    has_outside = any(_word_hit(combined, o) for o in OUTSIDE_INDIA_AND_GLOBAL_TERMS)
+    if best_score >= 25:
+        is_south = best_state in allowed
+        return {
+            "is_south_india": is_south,
+            "state": best_state if is_south else best_state,
+            "city": best_city,
+            "confidence": min(100, best_score),
+            "signals": matched_signals,
+            "dialect_cues": dialect_cues,
+            "is_excluded_outside": not is_south,
+        }
+
+    # Soft dialect cue alone requires at least 2 regional code-mix hits or India hint
+    if len(dialect_cues) >= 2 and not has_outside:
+        is_south = best_state in allowed
+        return {
+            "is_south_india": is_south,
+            "state": best_state,
+            "city": best_city,
+            "confidence": min(75, best_score + 25),
+            "signals": matched_signals,
+            "dialect_cues": dialect_cues,
+            "is_excluded_outside": not is_south,
+        }
+
+    return {
+        "is_south_india": False,
+        "state": "",
+        "city": "",
+        "confidence": 0,
+        "signals": [],
+        "dialect_cues": dialect_cues,
+        "is_excluded_outside": has_outside,
+    }
 
 
 def _extract_first_name(display_name: str, username: str) -> str:
@@ -179,34 +437,97 @@ def _extract_competitors(post_text: str) -> list[str]:
     return [b for b in COMPETITOR_BRANDS if b.lower() in low]
 
 
+def _detect_life_event(text_lower: str) -> str:
+    for label, triggers in LIFE_EVENT_PATTERNS:
+        if any(t in text_lower for t in triggers):
+            return label
+    return ""
+
+
 def _match_product(
     text_lower: str,
     fitness_goal: str,
     products: list[Product],
-) -> tuple[str, float, str]:
+    target_keywords: Optional[list[str]] = None,
+) -> tuple[str, float, str, str, float]:
+    """Match the exact Herbalife product + smart wellness combo bundle cleanly."""
     if not products:
-        return "Custom Fitness Starter Kit", 1499.0, "clean daily essentials without fillers"
+        return (
+            "Herbalife Formula 1 Nutritional Shake Mix",
+            2179.0,
+            "balanced daily nutrition & healthy weight management shake",
+            "Formula 1 Shake + Afresh Energy Mix",
+            2991.0,
+        )
 
-    best_product = products[0]
-    best_score = -1
-    for product in products:
-        if not product.active:
-            continue
+    active_prods = [p for p in products if p.active] or products
+    scored: list[tuple[int, Product]] = []
+    kw_filter_lower = [k.strip().lower() for k in (target_keywords or []) if k.strip()]
+
+    for product in active_prods:
         score = 0
+        prod_name_l = product.name.lower()
         try:
             kws = json.loads(product.keywords_json or "[]")
         except Exception:
             kws = []
-        for kw in kws:
-            if kw.lower() in text_lower:
-                score += 10
-        if product.category.lower() in fitness_goal.lower():
-            score += 4
-        if score > best_score:
-            best_score = score
-            best_product = product
 
-    return best_product.name, float(best_product.price or 0.0), best_product.pitch
+        for kw in kws:
+            kw_l = str(kw).lower()
+            if kw_l and kw_l in text_lower:
+                # Longer specific phrases earn higher weight so Skin Booster beats generic protein
+                score += 12 + min(8, len(kw_l.split()) * 3)
+            if kw_l and any(tk in kw_l or kw_l in tk for tk in kw_filter_lower):
+                score += 3
+
+        for tk in kw_filter_lower:
+            if len(tk) >= 3 and tk in prod_name_l and tk in text_lower:
+                score += 15
+
+        if product.category and product.category.lower() in fitness_goal.lower():
+            score += 8
+        scored.append((score, product))
+
+    scored.sort(key=lambda item: item[0], reverse=True)
+    best_score, best_product = scored[0]
+
+    # Secondary complementary product for a smart Herbalife combo bundle
+    bundle_name = best_product.name
+    bundle_price = float(best_product.price or 0.0)
+    for sc2, second in scored[1:4]:
+        if second.id != best_product.id and sc2 >= 8:
+            bundle_name = f"{best_product.name} + {second.name}"
+            bundle_price = float(best_product.price or 0.0) + float(second.price or 0.0)
+            break
+
+    return best_product.name, float(best_product.price or 0.0), best_product.pitch, bundle_name, bundle_price
+
+
+def generate_warmup_comment(
+    display_name: str,
+    username: str,
+    post_text: str,
+    pain_points: list[str],
+    region_state: str = "",
+) -> str:
+    """SalesBot 2.0 (arXiv:2404.18564) non-salesy public reply hook before sending DM."""
+    first = _extract_first_name(display_name, username)
+    topic = pain_points[0] if pain_points else "this routine"
+    greeting = STATE_LOCATION_SIGNALS.get(region_state, {}).get("greeting", "Hey")
+    low = (post_text or "").lower()
+
+    if any(w in low for w in ("bloat", "acidity", "gas", "stomach")):
+        return f"{greeting} {first}! Completely relate — morning stomach heaviness is super annoying. Adding warm water + gut-friendly aloe & timing protein right makes a huge difference. Happy to share what helped me!"
+    if any(w in low for w in ("bridal", "wedding", "glow", "collagen")):
+        return f"{greeting} {first}, congrats on the prep! Starting clean hydration + marine collagen 30–45 days out gives the best natural glow without heavy creams. Happy to share simple tips if you'd like!"
+    if any(w in low for w in ("tired", "3pm", "chai", "coffee", "crash", "fatigue")):
+        return f"{greeting} {first}! That post-lunch crash is so real with sugary milk tea. Switching just the 3pm cup to a light herbal antioxidant lift helped tons — happy to share!"
+    if any(w in low for w in ("knee", "joint", "stairs", "parents", "amma", "appa")):
+        return f"{greeting} {first}! Knee stiffness on stairs gets much easier to support with daily glucosamine + calcium/vitamin D care alongside gentle movement. Happy to share options!"
+    return (
+        f"{greeting} {first}! Great question about {topic} — small daily nutrition consistency usually "
+        f"works much better than crash diets. Sent a quick note or happy to share what worked locally!"
+    )
 
 
 def draft_dm_message(
@@ -217,22 +538,24 @@ def draft_dm_message(
     pain_points: list[str],
     tone: str = "friendly",
     client_name: str = "Maya",
+    region_state: str = "",
+    region_city: str = "",
 ) -> str:
-    """Draft a sharp, non-spammy DM tailored to the exact post, competitor mention, and budget."""
+    """Draft a sharp, non-spammy DM with Friendly, Short, Coach, and South-India Regional moods."""
     first = _extract_first_name(display_name, username)
     competitors = _extract_competitors(post_text)
     budget = _extract_budget_hint(post_text)
-    topic = pain_points[0] if pain_points else "your training routine"
+    topic = pain_points[0] if pain_points else "your wellness goal"
+    place_tag = f" in {region_city}" if region_city else (f" in {region_state}" if region_state else "")
 
-    context_hook = ""
     if competitors and budget:
-        context_hook = f"saw your post comparing {competitors[0]} ({budget})"
+        context_hook = f"saw your post{place_tag} comparing {competitors[0]} ({budget})"
     elif competitors:
-        context_hook = f"saw your question about {competitors[0]}"
+        context_hook = f"saw your question{place_tag} about {competitors[0]}"
     elif budget:
-        context_hook = f"saw you asking about options {budget}"
+        context_hook = f"saw you asking about options{place_tag} {budget}"
     else:
-        context_hook = f"came across your post about {topic}"
+        context_hook = f"came across your post{place_tag} about {topic}"
 
     snippet_hint = post_text.strip().replace("\n", " ")
     if len(snippet_hint) > 85:
@@ -241,22 +564,123 @@ def draft_dm_message(
     if tone == "punchy":
         return (
             f"Hey {first} — {context_hook}. "
-            f"A lot of folks run into that exact frustration before switching. "
-            f"We built {recommended_product} specifically to solve it cleanly without filler. "
-            f"Want the quick ingredient/cost-per-serving breakdown?"
+            f"Many folks in South India run into that same struggle. "
+            f"Our {recommended_product} solves it cleanly with simple daily use. "
+            f"Want the quick cost-per-day & nutrition breakdown?"
         )
     if tone == "coach":
         return (
             f"Hey {first}! Saw what you shared (\"{snippet_hint}\"). "
-            f"From working with people troubleshooting {topic}, usually a small label/formulation tweak fixes it faster than changing your whole routine. "
-            f"Happy to share an honest comparison alongside our {recommended_product}—what's your main goal over the next 4–6 weeks?"
+            f"As a nutrition coach working around {topic}, pairing simple hydration + targeted daily nutrients works way faster than restrictive dieting. "
+            f"Happy to share how people pair {recommended_product}—what target do you want to hit in the next 21 days?"
         )
-    # friendly
+    if tone == "regional":
+        salutation = STATE_LOCATION_SIGNALS.get(region_state, {}).get("greeting", "Vanakkam")
+        warm_tag = (
+            "Anna/Akka" if region_state == "Tamil Nadu"
+            else "Garu" if region_state == "Andhra Pradesh"
+            else "Friend"
+        )
+        return (
+            f"{salutation} {first}! ({warm_tag}) {context_hook.capitalize()}! "
+            f"I coach families across {region_state or 'South India'} with simple daily wellness plans—our {recommended_product} "
+            f"fits right into regular South Indian home food with zero stress. Happy to send a 1-minute routine if you want!"
+        )
     return (
-        f"Hey {first}! Just {context_hook} and felt that immediately. "
-        f"I run a small fitness line and we put together {recommended_product} after hearing that exact issue from customers. "
-        f"Zero pressure at all—happy to share how it compares if you're still deciding!"
+        f"Hey {first}! Just {context_hook} and totally get that. "
+        f"I guide local customers on Herbalife nutrition and {recommended_product} has been super helpful for this exact goal. "
+        f"Zero pressure at all—happy to share the routine & details if you're still looking!"
     )
+
+
+def generate_objection_reply(customer: Customer, reply_text: str, tone: str = "friendly") -> dict[str, str]:
+    """Classify prospect hesitation (Price / Safety / Doctor / Time / MLM) and draft a confident calm reply."""
+    low = (reply_text or "").lower()
+    first = _extract_first_name(customer.display_name, customer.username)
+    prod = customer.recommended_product or "Herbalife Formula 1"
+    price = float(customer.deal_value or 2179.0)
+    per_day = max(25, round(price / 30))
+
+    if any(k in low for k in ("expensive", "cost", "price", "budget", "high", "money", "cheap")):
+        return {
+            "detected_objection": "Price / Budget Concern",
+            "strategy": "Reframe total pack MRP to daily meal/snack cost (₹/day)",
+            "suggested_reply": (
+                f"Totally hear you, {first}! Looking at the full box price feels big at first, "
+                f"but each serving of {prod} actually comes to roughly ₹{per_day}/day — less than a café coffee or snack, "
+                f"and replaces a full meal or unhealthy craving. We can also start with a simple single-product trial routine!"
+            ),
+        }
+
+    if any(k in low for k in ("safe", "side effect", "liver", "kidney", "harm", "chemical", "steroid")):
+        return {
+            "detected_objection": "Safety & Ingredient Doubt",
+            "strategy": "Lead with transparency, FSSAI label clarity, water intake & physician openness",
+            "suggested_reply": (
+                f"Really smart question to ask, {first}. Authentic Herbalife India products are FSSAI-licensed daily nutrition foods "
+                f"(soy/whey protein, vitamins, fiber, botanicals) meant alongside balanced home meals and proper water intake—not steroids or fat-burners. "
+                f"I always share the exact ingredient label upfront so you or your doctor can check every single item comfortably!"
+            ),
+        }
+
+    if any(k in low for k in ("doctor", "dietitian", "family", "ask", "husband", "wife", "mom", "parents")):
+        return {
+            "detected_objection": "Doctor / Family Approval",
+            "strategy": "Respect medical/family trust and send clean nutrition facts sheet",
+            "suggested_reply": (
+                f"Of course, {first}—always good to check with family or your doctor! "
+                f"Shall I send a simple 1-page ingredient & nutrition label photo for {prod} so you can show them clearly?"
+            ),
+        }
+
+    if any(k in low for k in ("mlm", "pyramid", "network", "chain", "sell", "join")):
+        return {
+            "detected_objection": "MLM / Selling Pressure Concern",
+            "strategy": "Eliminate recruitment pressure—focus 100% on product usage",
+            "suggested_reply": (
+                f"No worries at all, {first}—zero business talk or recruitment here! "
+                f"You only use whatever nutrition fits your own health goal, with simple weekly WhatsApp/call check-ins if you want coaching. "
+                f"No obligation whatsoever!"
+            ),
+        }
+
+    if any(k in low for k in ("time", "busy", "cook", "prepare", "work", "office")):
+        return {
+            "detected_objection": "Busy Schedule / Time Constraint",
+            "strategy": "Highlight 2-minute shaker convenience vs skipping breakfast",
+            "suggested_reply": (
+                f"That's actually why busy office folks love {prod}, {first} — it literally takes 60–90 seconds in a shaker bottle "
+                f"so you never skip breakfast or grab oily snacks during back-to-back calls!"
+            ),
+        }
+
+    return {
+        "detected_objection": "General Hesitation / Curious",
+        "strategy": "Ask one gentle discovery question + low-friction 21-day habit framing",
+        "suggested_reply": (
+            f"Thanks for being open, {first}! To make sure I only suggest what genuinely suits you — "
+            f"what's your biggest priority right now (energy, gentle weight loss, digestion, or glowing skin)?"
+        ),
+    }
+
+
+def _compute_golden_window_boost(post_created_at: Optional[datetime]) -> tuple[int, str]:
+    """Temporal decay scoring (arXiv:2512.01171): reward fresh posts, penalize stale posts."""
+    if post_created_at is None:
+        return 0, "Date unverified"
+    dt = post_created_at if post_created_at.tzinfo else post_created_at.replace(tzinfo=timezone.utc)
+    age_hours = max(0.0, (datetime.now(timezone.utc) - dt).total_seconds() / 3600.0)
+    if age_hours <= 6:
+        return 14, "Golden Window (<6h)"
+    if age_hours <= 24:
+        return 9, "Fresh (<24h)"
+    if age_hours <= 72:
+        return 4, "Recent (<3d)"
+    if age_hours <= 168:
+        return 0, "This Week"
+    if age_hours <= 336:
+        return -5, "Older (1-2w)"
+    return -15, "Stale (>14d)"
 
 
 def analyze_lead(
@@ -267,8 +691,11 @@ def analyze_lead(
     products: list[Product],
     tone: str = "friendly",
     client_name: str = "Maya",
+    post_created_at: Optional[datetime] = None,
+    source_hint: str = "",
+    target_states: Optional[list[str]] = None,
 ) -> dict[str, Any]:
-    """Deeply qualify a post: buying stage, competitor mentions, budget, product match, and DM."""
+    """Deep buyer qualification: South India geo-NLP, life-event & Herbalife matching, urgency decay, and DMs."""
     text_lower = (post_text or "").lower()
     score = 20
     pain_points: list[str] = []
@@ -289,7 +716,7 @@ def analyze_lead(
             if phrase in ("bloating", "struggling with", "tired of") and phrase not in pain_points:
                 pain_points.append(phrase)
 
-    for signal, pts, goal in FITNESS_SIGNALS:
+    for signal, pts, goal in WELLNESS_SIGNALS:
         if signal in text_lower:
             score += pts
             goal_votes[goal] = goal_votes.get(goal, 0) + pts
@@ -309,6 +736,21 @@ def analyze_lead(
     if "?" in post_text:
         score += 12
 
+    geo = detect_south_india_location(
+        f"{display_name} {post_text}",
+        source_hint=source_hint,
+        target_states=target_states,
+    )
+    if geo["is_south_india"]:
+        score += 10
+        if geo["dialect_cues"]:
+            score += 6
+    elif geo["is_excluded_outside"]:
+        score -= 40
+
+    fresh_boost, freshness_badge = _compute_golden_window_boost(post_created_at)
+    score += fresh_boost
+
     is_spam = False
     for spam_phrase, penalty in SPAM_PENALTIES:
         if spam_phrase in text_lower:
@@ -319,75 +761,47 @@ def analyze_lead(
         if noise_phrase in text_lower and buying_signal_hits == 0:
             score -= penalty
 
-    # Reject non-English / Indonesian / CJK snippets when targeting English/Indian market
     if re.search(r"[\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]", post_text):
         score -= 60
     indo_tokens = (" yang ", " enak ", " bikin ", " itu ", " bgt ", " dong ", " dengan ", " untuk ")
     if sum(1 for tok in indo_tokens if tok in f" {text_lower} ") >= 2:
         score -= 55
 
-    # Penalize declarative advice-givers who aren't asking to buy anything
     advisor_phrases = ("you should", "try using", "go for ", "i recommend ", "i use ", "take 5g", "clinical takeaway", "do each move")
     if any(ap in text_lower for ap in advisor_phrases) and "?" not in post_text and buying_signal_hits == 0:
         score -= 26
 
-    has_fitness_context = any(
+    has_wellness_context = any(
         w in text_lower
         for w in (
-            "workout",
-            "gym",
-            "lift",
-            "lifting",
-            "run",
-            "running",
-            "fitness",
-            "exercise",
-            "training",
-            "muscle",
-            "weight",
-            "cardio",
-            "pilates",
-            "yoga",
-            "macro",
-            "creatine",
-            "whey",
-            "pre-workout",
-            "preworkout",
-            "dumbbell",
-            "kettlebell",
-            "resistance band",
-            "sore",
-            "recovery",
-            "shoes",
-            "protein",
-            "supplement",
-            "supplements",
-            "bulking",
-            "cutting",
-            "fat burn",
-            "nutrition",
+            "workout", "gym", "lift", "run", "running", "fitness", "exercise", "training",
+            "muscle", "weight", "belly", "inch loss", "cardio", "pilates", "yoga",
+            "herbalife", "formula 1", "afresh", "aloe", "collagen", "skin booster",
+            "joint", "knee", "acidity", "bloat", "bloating", "constipation", "cholesterol",
+            "pcod", "pcos", "postpartum", "chai", "fatigue", "tired", "hydration",
+            "electrolyte", "protein", "whey", "creatine", "supplement", "nutrition",
+            "diet", "meal", "dinoshake", "kids nutrition", "omega", "calcium",
         )
     )
-    if not has_fitness_context:
+    if not has_wellness_context:
         score -= 22
 
     has_first_person_or_q = "?" in post_text or any(
-        p in text_lower for p in (" i ", "i'm", "im ", "my ", "anyone", "looking for", "recommend", "help", "suggestions")
+        p in text_lower for p in (" i ", "i'm", "im ", "my ", "anyone", "looking for", "recommend", "help", "suggestions", "amma", "appa", "parents")
     )
     if ("http://" in text_lower or "https://" in text_lower) and not has_first_person_or_q:
         score -= 18
 
     intent_score = max(0, min(100, score))
-    fitness_goal = (
-        max(goal_votes.items(), key=lambda x: x[1])[0]
-        if goal_votes
-        else "General Fitness"
+    fitness_goal = max(goal_votes.items(), key=lambda x: x[1])[0] if goal_votes else "General Wellness"
+    life_event = _detect_life_event(text_lower)
+    rec_prod, deal_val, _pitch, bundle_name, bundle_val = _match_product(
+        text_lower, fitness_goal, products, target_keywords=target_keywords
     )
-    recommended_product, deal_value, pitch = _match_product(text_lower, fitness_goal, products)
 
     if is_spam:
         buyer_stage = "Likely Promo / Skip"
-    elif competitors or budget or buying_signal_hits >= 1 and "?" in post_text:
+    elif competitors or budget or (buying_signal_hits >= 1 and "?" in post_text):
         buyer_stage = "Ready to Buy"
     elif intent_score >= 60:
         buyer_stage = "Comparing Options"
@@ -396,10 +810,29 @@ def analyze_lead(
     else:
         buyer_stage = "Early Signal"
 
-    top_pain = ", ".join(pain_points[:2]) if pain_points else "fitness products"
-    extras = []
+    why_reasons: list[str] = []
+    if geo["state"]:
+        place = f"{geo['state']} · {geo['city']}" if geo["city"] else geo["state"]
+        why_reasons.append(f"Region: {place}")
+    if freshness_badge != "Date unverified":
+        why_reasons.append(freshness_badge)
+    if life_event:
+        why_reasons.append(f"Trigger: {life_event}")
+    if pain_points:
+        why_reasons.append(f"Need: {', '.join(pain_points[:2])}")
     if competitors:
-        extras.append(f"already knows {', '.join(competitors[:2])}")
+        why_reasons.append(f"Comparing: {competitors[0]}")
+    if budget:
+        why_reasons.append(f"Budget: {budget}")
+    if geo["dialect_cues"]:
+        why_reasons.append(f"Local cues: {', '.join(geo['dialect_cues'][:2])}")
+
+    top_pain = ", ".join(pain_points[:2]) if pain_points else "wellness goals"
+    extras = []
+    if geo["state"]:
+        extras.append(f"{geo['city'] or geo['state']}")
+    if competitors:
+        extras.append(f"mentioned {', '.join(competitors[:2])}")
     if budget:
         extras.append(f"budget {budget}")
     extra_clause = f" ({' · '.join(extras)})" if extras else ""
@@ -407,40 +840,181 @@ def analyze_lead(
     if is_spam:
         summary = "Heads-up: looks like an ad or promo account—probably best to skip."
     elif intent_score >= 75:
-        summary = (
-            f"Great fit{extra_clause}! Actively asking about {top_pain} — "
-            f"your {recommended_product} matches what they want."
-        )
+        summary = f"Hot South India fit{extra_clause}! Actively asking about {top_pain} — {rec_prod} matches strongly."
     elif intent_score >= 50:
-        summary = (
-            f"Good fit{extra_clause} — talking about {top_pain}. "
-            f"Start friendly before mentioning {recommended_product}."
-        )
+        summary = f"Good fit{extra_clause} — mentioned {top_pain}. Warm up first before suggesting {rec_prod}."
     else:
-        summary = (
-            f"Worth a look — mentioned {top_pain}. "
-            f"A quick, helpful hello is enough here."
-        )
+        summary = f"Early wellness signal — mentioned {top_pain}. Start with a friendly helpful tip."
 
     dm = draft_dm_message(
         username=username,
         display_name=display_name,
         post_text=post_text,
-        recommended_product=recommended_product,
+        recommended_product=rec_prod,
         pain_points=pain_points,
         tone=tone,
         client_name=client_name,
+        region_state=geo["state"],
+        region_city=geo["city"],
+    )
+    warmup = generate_warmup_comment(
+        display_name=display_name,
+        username=username,
+        post_text=post_text,
+        pain_points=pain_points,
+        region_state=geo["state"],
     )
 
     return {
         "intent_score": intent_score,
         "fitness_goal": fitness_goal,
-        "recommended_product": recommended_product,
-        "deal_value": deal_value,
+        "recommended_product": rec_prod,
+        "deal_value": deal_val,
         "pain_points": pain_points[:5],
         "matched_keywords": matched_keywords[:8],
         "assistant_summary": summary,
         "drafted_dm": dm,
+        "warmup_comment": warmup,
+        "region_state": geo["state"],
+        "region_city": geo["city"],
+        "dialect_cues": geo["dialect_cues"],
+        "is_south_india": geo["is_south_india"],
+        "is_excluded_outside": geo["is_excluded_outside"],
+        "buyer_stage": buyer_stage,
+        "life_event": life_event,
+        "why_reasons": why_reasons[:5],
+        "bundle_suggestion": bundle_name,
+        "bundle_value": bundle_val,
+        "freshness_badge": freshness_badge,
+    }
+
+
+# ---------------------------------------------------------------------------
+# Zero-Firebase-Changes Smart Metadata Companion (stored in AppSetting JSON)
+# ---------------------------------------------------------------------------
+
+SMART_META_KEY = "customer_smart_meta"
+
+
+def get_customer_smart_meta_map(db: Session) -> dict[str, dict[str, Any]]:
+    row = db.get(AppSetting, SMART_META_KEY)
+    if not row:
+        return {}
+    try:
+        parsed = json.loads(row.value_json or "{}")
+        return parsed if isinstance(parsed, dict) else {}
+    except Exception:
+        return {}
+
+
+def save_customer_smart_meta_map(db: Session, meta_map: dict[str, dict[str, Any]]) -> None:
+    row = db.get(AppSetting, SMART_META_KEY)
+    encoded = json.dumps(meta_map)
+    if row is None:
+        db.add(AppSetting(key=SMART_META_KEY, value_json=encoded))
+    else:
+        row.value_json = encoded
+    db.flush()
+
+
+def customer_meta_key(platform: str, username_norm: str) -> str:
+    return f"{(platform or '').lower()}:{(username_norm or '').lower()}"
+
+
+def upsert_customer_meta_entry(
+    db: Session,
+    customer: Customer,
+    patch: dict[str, Any],
+) -> dict[str, Any]:
+    meta_map = get_customer_smart_meta_map(db)
+    key = customer_meta_key(customer.platform, customer.username_norm)
+    merged = {**meta_map.get(key, {}), **patch}
+    meta_map[key] = merged
+    save_customer_smart_meta_map(db, meta_map)
+    return merged
+
+
+def build_smart_brain_briefing(
+    db: Session,
+    serialized_customers: list[dict[str, Any]],
+    upcoming_calls: int,
+    closed_revenue: float,
+    currency: str = "₹",
+) -> dict[str, Any]:
+    """Build daily Morning Briefing replacing client manual tracking."""
+    now = datetime.now(timezone.utc)
+    state_counts = {s: 0 for s in SOUTH_INDIA_STATES}
+    golden_window: list[dict[str, Any]] = []
+    followup_due: list[dict[str, Any]] = []
+    reorder_due: list[dict[str, Any]] = []
+
+    for c in serialized_customers:
+        st = c.get("region_state") or ""
+        if st in state_counts:
+            state_counts[st] += 1
+
+        status = c.get("status")
+        if status == "new":
+            golden_window.append(c)
+        elif status == "pending":
+            due_raw = c.get("followup_due_at")
+            is_due = False
+            if due_raw:
+                try:
+                    due_dt = datetime.fromisoformat(str(due_raw).replace("Z", "+00:00"))
+                    is_due = due_dt <= now + timedelta(hours=6)
+                except Exception:
+                    is_due = False
+            else:
+                last_dm = c.get("last_dm_at") or c.get("updated_at")
+                if last_dm:
+                    try:
+                        dm_dt = datetime.fromisoformat(str(last_dm).replace("Z", "+00:00"))
+                        is_due = (now - dm_dt).total_seconds() >= 48 * 3600
+                    except Exception:
+                        pass
+            if is_due:
+                followup_due.append(c)
+        elif status == "success":
+            refill_raw = c.get("refill_due_at")
+            if refill_raw:
+                try:
+                    rdt = datetime.fromisoformat(str(refill_raw).replace("Z", "+00:00"))
+                    if rdt <= now + timedelta(days=3):
+                        reorder_due.append(c)
+                except Exception:
+                    pass
+
+    golden_window.sort(key=lambda x: (x.get("intent_score", 0)), reverse=True)
+    best_state = max(state_counts.items(), key=lambda x: x[1])[0] if any(state_counts.values()) else "Tamil Nadu"
+
+    plan_steps = []
+    if golden_window:
+        plan_steps.append(f"Strike {min(5, len(golden_window))} fresh South India leads while their post is hot.")
+    else:
+        plan_steps.append("Tap Find 10 New People to pull fresh TN, KA, KL & AP buyers.")
+    if followup_due:
+        plan_steps.append(f"Send gentle follow-ups to {len(followup_due)} Waiting Reply prospects due today.")
+    if reorder_due:
+        plan_steps.append(f"Check in with {len(reorder_due)} past buyers approaching Day-21 shake refill.")
+    if upcoming_calls:
+        plan_steps.append(f"Prepare for {upcoming_calls} booked wellness call(s) in My Calendar.")
+
+    return {
+        "summary_counts": {
+            "fresh_to_dm": len(golden_window),
+            "followup_due": len(followup_due),
+            "reorder_due": len(reorder_due),
+            "upcoming_calls": upcoming_calls,
+            "closed_revenue": closed_revenue,
+            "currency_symbol": currency,
+        },
+        "state_counts": state_counts,
+        "top_region_spotlight": best_state,
+        "today_gameplan": plan_steps,
+        "golden_window_leads": golden_window[:6],
+        "followup_due_leads": followup_due[:6],
+        "reorder_due_leads": reorder_due[:6],
     }
 
 
@@ -495,14 +1069,12 @@ def _try_external_llm(
     context_text: str,
     history: list[dict[str, str]] | None = None,
 ) -> Optional[tuple[str, str]]:
-    """Optional live LLM call when the client provides an xAI Grok, OpenAI, or Gemini key."""
     if not api_key or provider == "local":
         return None
 
     system_prompt = (
-        "You are Scout, a sharp, witty, straight-talking virtual assistant for an Indian fitness products marketer. "
-        "Your style is smart, concise, zero corporate jargon, and genuinely helpful—like a sharp founder partner. "
-        "Ground every answer strictly in the live CRM data provided below. Never invent leads or metrics."
+        "You are Scout, a sharp, warm, straight-talking virtual assistant for a South Indian Herbalife wellness coach "
+        "serving Tamil Nadu, Karnataka, Kerala, and Andhra Pradesh. Ground every answer in the live CRM data provided."
     )
     history_text = ""
     if history:
@@ -561,21 +1133,19 @@ def answer_assistant_query(
     settings: Optional[dict[str, Any]] = None,
     history: Optional[list[dict[str, str]]] = None,
 ) -> dict[str, Any]:
-    """Smart Grok-style virtual assistant powered by live SQLite CRM state + optional LLM key."""
+    """Smart database-aware Herbalife coach & sales assistant (no external key required)."""
     snap = _build_db_context_snapshot(db, customer_id)
     settings = settings or {}
     q = message.strip().lower()
     selected: Optional[Customer] = snap["selected"]
-    actions: list[dict[str, Any]] = []
     curr = settings.get("currency_symbol", "₹")
 
-    # Try external LLM first if client supplied an API key
     provider = settings.get("llm_provider", "local")
     api_key = settings.get("llm_api_key", "")
     if provider != "local" and api_key:
         selected_desc = (
             f"Selected Lead: @{selected.username} on {selected.platform}, status={selected.status}, "
-            f"intent={selected.intent_score}, posted={selected.post_created_at}, post={selected.post_text[:300]}, match={selected.recommended_product}"
+            f"intent={selected.intent_score}, post={selected.post_text[:300]}, match={selected.recommended_product}"
             if selected
             else "No single lead selected."
         )
@@ -584,31 +1154,32 @@ def answer_assistant_query(
             for c in snap["top_leads"]
         )
         ctx = (
-            f"Region: {settings.get('target_region', 'India')}, Currency: {curr}\n"
+            f"Region: South India (TN/KA/KL/AP), Currency: {curr}\n"
             f"Counts: {snap['counts']}, Closed Revenue: {curr}{snap['revenue']:.0f}\n"
-            f"Top Leads:\n{top_desc}\n"
-            f"Upcoming Calls: {len(snap['upcoming_calls'])}\n"
-            f"{selected_desc}"
+            f"Top Leads:\n{top_desc}\nUpcoming Calls: {len(snap['upcoming_calls'])}\n{selected_desc}"
         )
         ext = _try_external_llm(provider, api_key, settings.get("llm_model", ""), message, ctx, history)
         if ext:
             return {"reply": ext[0], "engine": ext[1], "suggested_dm": None, "actions": []}
 
     if any(k in q for k in ("help", "how do i", "how does", "what do i do", "start", "guide")):
-        reply = (
-            "Super simple 3-step routine:\n\n"
-            "1. Click **Find 10 New People** at the top—I'll scan Reddit, Instagram, X, Threads & Facebook and bring back fresh buyers.\n"
-            "2. Click **Copy Message & Open Chat** on any card—it copies the message and opens their DM directly.\n"
-            "3. When they reply, click **Book a Call**, **Bought Product!**, or **Skip**. That's it!"
-        )
-        return {"reply": reply, "engine": "local-scout", "suggested_dm": None, "actions": [{"type": "run_scrape", "label": "Find 10 New People", "payload": {}}]}
+        return {
+            "reply": (
+                "Super simple 3-step routine:\n\n"
+                "1. Pick South India states + Herbalife goals and press **Find 10 New People**.\n"
+                "2. Optionally copy the warm public comment first, then click **Copy & Send DM**.\n"
+                "3. When they reply, use **Objection Buster** or book a call straight to Google Calendar!"
+            ),
+            "engine": "local-scout",
+            "suggested_dm": None,
+            "actions": [{"type": "run_scrape", "label": "Find 10 New People", "payload": {}}],
+        }
 
-    # Check if user asked to add a subreddit directly in chat: e.g. "add r/bangalore" or "add subreddit yoga"
     sub_match = re.search(r"(?:add|track|watch|include)\s+(?:subreddit\s+)?r?/([A-Za-z0-9_]{2,30})", message, re.I)
-    if sub_match and "subreddit" in q or (sub_match and "r/" in q):
+    if (sub_match and "subreddit" in q) or (sub_match and "r/" in q):
         sub_name = sub_match.group(1)
         return {
-            "reply": f"Smart move—adding **r/{sub_name}** to your Reddit Scout list. Click below to add it and pull 10 fresh leads right away.",
+            "reply": f"Smart move—adding **r/{sub_name}** to your South India community scout list. Click below to add it & pull fresh leads right now.",
             "engine": "local-scout",
             "suggested_dm": None,
             "actions": [
@@ -616,236 +1187,129 @@ def answer_assistant_query(
             ],
         }
 
-    # Inline custom tweak to DM (e.g. "mention free shipping", "add sample pack", "make it warmer")
-    if selected and any(k in q for k in ("mention", "include", "shorter", "warmer", "casual", "less salesy")):
+    if selected and any(k in q for k in ("mention", "include", "shorter", "warmer", "casual", "less salesy", "regional", "tamil", "kannada")):
         base_dm = selected.drafted_dm or ""
+        target_tone = "regional" if any(t in q for t in ("regional", "tamil", "kannada", "malayalam", "telugu")) else tone
         if "shorter" in q or "short" in q:
             first = _extract_first_name(selected.display_name, selected.username)
-            suggested_dm = (
-                f"Hey {first}! Saw your post—have you tried {selected.recommended_product}? "
-                f"Happy to share the details if you're still looking!"
-            )
+            suggested_dm = f"Hey {first}! Saw your post — have you checked {selected.recommended_product}? Happy to share the 1-min routine!"
         elif "mention" in q or "include" in q:
             extra_note = re.sub(r"^.*?(?:mention|include)\s+", "", message, flags=re.I).strip(" .!\"'")
             suggested_dm = f"{base_dm.rstrip()} Also happy to share {extra_note} if that helps!"
         else:
-            first = _extract_first_name(selected.display_name, selected.username)
-            suggested_dm = (
-                f"Hi {first} :) Saw what you posted earlier and just wanted to say hello—zero pitch, "
-                f"just happy to share what worked for our customers using {selected.recommended_product} if you want!"
-            )
-        return {
-            "reply": f"Updated the message for **@{selected.username}**:\n\n> {suggested_dm}\n\nTap below to put it on their card!",
-            "engine": "local-scout",
-            "suggested_dm": suggested_dm,
-            "actions": [
-                {
-                    "type": "apply_dm",
-                    "label": "Use This Message",
-                    "payload": {"customer_id": selected.id, "drafted_dm": suggested_dm, "tone": tone},
-                }
-            ],
-        }
-
-    # Score breakdown for selected card
-    if selected and any(k in q for k in ("why", "score", "breakdown", "qualify", "reason", "detail")):
-        comps = _extract_competitors(selected.post_text)
-        budget = _extract_budget_hint(selected.post_text)
-        posted_str = (
-            selected.post_created_at.strftime("%d %b %Y, %I:%M %p UTC")
-            if selected.post_created_at
-            else "unknown post time"
-        )
-        reply = (
-            f"Here's why **@{selected.username}** scored **`{selected.intent_score}/100`**:\n\n"
-            f"• **Posted**: `{posted_str}`\n"
-            f"• **Goal Detected**: {selected.fitness_goal}\n"
-            f"• **Product Fit**: {selected.recommended_product} (`{curr}{selected.deal_value:,.0f}`)\n"
-            f"• **Competitors Spotted**: {', '.join(comps) if comps else 'None'}\n"
-            f"• **Budget Cue**: {budget or 'None stated'}\n"
-            f"• **Assessment**: {selected.assistant_summary}"
-        )
-        return {"reply": reply, "engine": "local-scout", "suggested_dm": None, "actions": []}
-
-    # Rewrite / draft DM / follow-up (skip if user asked who to contact first)
-    is_who_first = ("who" in q and ("first" in q or "priorit" in q or "best" in q))
-    if not is_who_first and any(
-        k in q for k in ("rewrite", "draft", "dm", "message", "opener", "follow up", "followup", "reply")
-    ):
-        target = selected or (snap["top_leads"][0] if snap["top_leads"] else None)
-        if not target:
-            return {
-                "reply": "Your inbox is empty right now, so there's nobody to message yet. Hit **Find 10 New People** and I'll sweep fresh prospects for you.",
-                "engine": "local-scout",
-                "suggested_dm": None,
-                "actions": [{"type": "run_scrape", "label": "Find 10 New People", "payload": {}}],
-            }
-
-        chosen_tone = "punchy" if "punch" in q or "short" in q else ("coach" if "coach" in q else tone)
-        if "follow" in q:
-            first = _extract_first_name(target.display_name, target.username)
-            suggested_dm = (
-                f"Hey {first}, quick nudge on this—no rush at all. Just wanted to make sure my earlier note didn't get buried. "
-                f"If you're still sorting out {target.fitness_goal.lower()}, happy to share an honest tip (even if you pick another brand)."
-            )
-            reply = (
-                f"Low-pressure follow-up for **@{target.username}** ({target.platform}):\n\n"
-                f"> {suggested_dm}"
-            )
-        else:
-            try:
-                pains = json.loads(target.pain_points_json or "[]")
-            except Exception:
-                pains = []
+            pain = json.loads(selected.pain_points_json or "[]")
             suggested_dm = draft_dm_message(
-                username=target.username,
-                display_name=target.display_name,
-                post_text=target.post_text,
-                recommended_product=target.recommended_product or "Clean Whey Isolate",
-                pain_points=pains,
-                tone=chosen_tone,
+                selected.username,
+                selected.display_name,
+                selected.post_text,
+                selected.recommended_product,
+                pain,
+                tone=target_tone,
                 client_name=settings.get("client_name", "Maya"),
             )
-            reply = (
-                f"Dialed in a **{chosen_tone}** opener for **@{target.username}** (`{target.intent_score}/100` intent · fit: **{target.recommended_product}**):\n\n"
-                f"> {suggested_dm}\n\n"
-                f"Apply it directly to their card?"
-            )
-        actions.append(
-            {
-                "type": "apply_dm",
-                "label": f"Use DM on @{target.username}",
-                "payload": {"customer_id": target.id, "drafted_dm": suggested_dm, "tone": chosen_tone},
-            }
-        )
-        actions.append(
-            {
-                "type": "select_customer",
-                "label": f"Inspect @{target.username}",
-                "payload": {"customer_id": target.id},
-            }
-        )
-        return {"reply": reply, "engine": "local-scout", "suggested_dm": suggested_dm, "actions": actions}
+        return {
+            "reply": f"Updated message ready for @{selected.username}:\n\n\"{suggested_dm}\"",
+            "engine": "local-scout",
+            "suggested_dm": suggested_dm,
+            "actions": [{"type": "apply_dm", "label": "Use This DM", "payload": {"customer_id": selected.id, "drafted_dm": suggested_dm, "tone": target_tone}}],
+        }
 
-    # Competitor / objection battlecards
-    if any(k in q for k in ("objection", "expensive", "price", "too much", "already have", "think about it", "compare", "muscleblaze", "optimum", "avvatar", "nakpro")):
-        per_serving = "₹65" if curr == "₹" else "$1.60"
-        reply = (
-            "Here's how to disarm fitness-product pushback without sounding scripted:\n\n"
-            f"• **\"Too expensive\"** → *\"Totally fair. Broken down per serving it's around {per_serving}—less than an outside coffee. Want to try a single pack before any combo?\"*\n"
-            "• **\"I already use MuscleBlaze / ON / Nakpro\"** → *\"Solid pick. Most folks only try ours when they want cleaner digestion or zero artificial aftertaste. Happy to send the exact ingredient diff if you ever get curious.\"* \n"
-            "• **\"Let me think about it\"** → *\"Of course. Want me to check back next Tuesday once you've hit a few sessions?\"*"
-        )
-        return {"reply": reply, "engine": "local-scout", "suggested_dm": None, "actions": []}
-
-    # Patterns / daily briefing
-    if any(k in q for k in ("brief", "pattern", "trend", "insight", "recommend")):
-        leads = snap["top_leads"]
-        if not leads:
+    if any(k in q for k in ("who should i dm", "prioritize", "best lead", "top lead", "focus", "message first")):
+        top = snap["top_leads"][:3]
+        if not top:
             return {
-                "reply": "Nothing in the inbox yet for a briefing. Hit **Find 10 New People** to sweep Reddit, Instagram, X, Threads, and Facebook.",
+                "reply": "Your inbox is clear! Tap **Find 10 New People** to fetch fresh South Indian buyers.",
                 "engine": "local-scout",
                 "suggested_dm": None,
                 "actions": [{"type": "run_scrape", "label": "Find 10 New People", "payload": {}}],
             }
-        goal_counts: dict[str, int] = {}
-        prod_counts: dict[str, int] = {}
-        for c in leads:
-            goal_counts[c.fitness_goal] = goal_counts.get(c.fitness_goal, 0) + 1
-            prod_counts[c.recommended_product] = prod_counts.get(c.recommended_product, 0) + 1
-        top_goal = max(goal_counts.items(), key=lambda x: x[1])[0]
-        top_prod = max(prod_counts.items(), key=lambda x: x[1])[0]
-        hot = [c for c in leads if c.intent_score >= 70]
-        reply = (
-            f"**Daily Scout Briefing:**\n\n"
-            f"• **Hottest right now**: {len(hot)} leads scoring 70+ intent.\n"
-            f"• **Dominant demand**: `{top_goal}` — **{top_prod}** is your #1 match today.\n"
-            f"• **Top pick to DM immediately**: **@{leads[0].username}** ({leads[0].platform}, `{leads[0].intent_score}/100`)."
-        )
-        actions.append(
-            {"type": "select_customer", "label": f"Open @{leads[0].username}", "payload": {"customer_id": leads[0].id}}
-        )
-        return {"reply": reply, "engine": "local-scout", "suggested_dm": None, "actions": actions}
+        lines = ["Here is who to message first right now:"]
+        actions = []
+        for idx, c in enumerate(top, start=1):
+            lines.append(f"{idx}. @{c.username} ({c.platform.upper()}, {c.intent_score}% match) -> {c.recommended_product}")
+            actions.append({"type": "select_customer", "label": f"Open @{c.username}", "payload": {"customer_id": c.id}})
+        return {"reply": "\n".join(lines), "engine": "local-scout", "suggested_dm": None, "actions": actions}
 
-    if any(k in q for k in ("call", "calendar", "schedule", "upcoming", "meeting")):
-        calls = snap["upcoming_calls"]
-        if not calls:
-            reply = "Your calendar is wide open right now—no upcoming calls booked. Pick any warm lead and click **Book Call** to schedule & sync to Google Calendar or `.ICS`."
-            actions.append({"type": "navigate", "label": "Open Pipeline", "payload": {"view": "pipeline"}})
-        else:
-            lines = ["Here's what's on your books next:"]
-            for ev in calls:
-                when = ev.start_at.strftime("%b %d · %I:%M %p UTC")
-                lines.append(f"• **{ev.title}** — `{when}` ({ev.duration_mins}m)")
-            reply = "\n".join(lines)
-            actions.append({"type": "navigate", "label": "Open Calendar", "payload": {"view": "calendar"}})
-        return {"reply": reply, "engine": "local-scout", "suggested_dm": None, "actions": actions}
-
-    if any(k in q for k in ("scrape", "scan", "find", "new lead", "scout", "10")):
-        last = snap["last_run"]
-        note = (
-            f"Last Scout sweep pulled **{last.inserted_new} new leads** "
-            f"(blocked {last.skipped_duplicate_post} duplicate posts & {last.skipped_duplicate_user} repeat users)."
-            if last
-            else "No Scout sweep has run yet."
-        )
-        reply = f"{note}\n\nReady to grab the next **10 fresh fitness customers**?"
-        actions.append({"type": "run_scrape", "label": "Find 10 New People", "payload": {}})
-        return {"reply": reply, "engine": "local-scout", "suggested_dm": None, "actions": actions}
-
-    if any(k in q for k in ("stat", "pipeline", "platform", "convert", "revenue", "summary", "how are")):
-        counts = snap["counts"]
-        total = sum(counts.values())
-        plat_lines = []
-        for plat, cnt, wins in snap["platform_rows"]:
-            plat_lines.append(f"• **{plat.title()}**: {cnt} leads ({wins or 0} won)")
-        plat_block = "\n".join(plat_lines) if plat_lines else "• No platform records yet."
-        reply = (
-            f"Here's the straight scoreboard:\n\n"
-            f"• **Total Prospects Stored**: {total}\n"
-            f"• **Fresh Leads**: {counts.get('new', 0)} · **DM Sent**: {counts.get('pending', 0)} · "
-            f"**Calls Booked**: {counts.get('call_scheduled', 0)} · **Won**: {counts.get('success', 0)} · "
-            f"**Passed**: {counts.get('rejected', 0)}\n"
-            f"• **Closed Value**: `{curr}{snap['revenue']:,.0f}`\n\n"
-            f"**By Platform:**\n{plat_block}"
-        )
-        return {"reply": reply, "engine": "local-scout", "suggested_dm": None, "actions": []}
-
-    # Default smart brief (rank top leads cleanly when user asks who to message first)
-    if selected and not is_who_first:
-        reply = (
-            f"Looking at **@{selected.username}** (`{selected.platform}` · Intent `{selected.intent_score}/100`):\n\n"
-            f"• **Read**: {selected.assistant_summary}\n"
-            f"• **Best Product Pitch**: {selected.recommended_product} (`{curr}{selected.deal_value:,.0f}`)\n"
-            f"• **Next Move**: Hit **Copy Message & Open DM**, then mark **DM Sent**."
-        )
-        actions.append(
-            {
-                "type": "apply_dm",
-                "label": f"Refresh DM for @{selected.username}",
-                "payload": {"customer_id": selected.id, "drafted_dm": selected.drafted_dm, "tone": tone},
+    if any(k in q for k in ("rewrite", "draft", "punchy", "coach", "friendly")):
+        if not selected and snap["top_leads"]:
+            selected = snap["top_leads"][0]
+        if selected:
+            target_tone = "punchy" if "punchy" in q or "short" in q else ("coach" if "coach" in q else ("regional" if "regional" in q else "friendly"))
+            pain = json.loads(selected.pain_points_json or "[]")
+            suggested_dm = draft_dm_message(
+                selected.username,
+                selected.display_name,
+                selected.post_text,
+                selected.recommended_product,
+                pain,
+                tone=target_tone,
+                client_name=settings.get("client_name", "Maya"),
+            )
+            return {
+                "reply": f"Rewrote @{selected.username}'s DM in {target_tone} style:\n\n\"{suggested_dm}\"",
+                "engine": "local-scout",
+                "suggested_dm": suggested_dm,
+                "actions": [{"type": "apply_dm", "label": "Apply This DM", "payload": {"customer_id": selected.id, "drafted_dm": suggested_dm, "tone": target_tone}}],
             }
-        )
-        return {"reply": reply, "engine": "local-scout", "suggested_dm": None, "actions": actions}
 
-    leads = snap["top_leads"]
-    if not leads:
-        reply = (
-            "Your list is empty right now. Click **Find 10 New People** to scan Reddit, Instagram, X, Threads, and Facebook—or tap **+ Add Someone** to paste any customer you spotted."
-        )
-        actions.append({"type": "run_scrape", "label": "Find 10 New People", "payload": {}})
-        return {"reply": reply, "engine": "local-scout", "suggested_dm": None, "actions": actions}
-
-    lines = ["Here's who I'd DM first—ranked by real buying intent, zero fluff:"]
-    for c in leads[:3]:
-        lines.append(
-            f"• **@{c.username}** ({c.platform} · `{c.intent_score}/100`) — wants *{c.fitness_goal}* → pitch **{c.recommended_product}**"
-        )
-        actions.append(
-            {
-                "type": "select_customer",
-                "label": f"Open @{c.username}",
-                "payload": {"customer_id": c.id},
+    if any(k in q for k in ("expensive", "price", "objection", "safe", "side effect", "doctor", "mlm")):
+        target = selected or (snap["top_leads"][0] if snap["top_leads"] else None)
+        if target:
+            obj = generate_objection_reply(target, message, tone=tone)
+            return {
+                "reply": f"Detected **{obj['detected_objection']}** ({obj['strategy']}):\n\n\"{obj['suggested_reply']}\"",
+                "engine": "local-scout",
+                "suggested_dm": obj["suggested_reply"],
+                "actions": [],
             }
-        )
-    return {"reply": "\n".join(lines), "engine": "local-scout", "suggested_dm": None, "actions": actions}
+
+    if selected and any(k in q for k in ("why", "score", "explain")):
+        pain = json.loads(selected.pain_points_json or "[]")
+        comps = _extract_competitors(selected.post_text)
+        bud = _extract_budget_hint(selected.post_text)
+        bits = [f"@{selected.username} scored **{selected.intent_score}/100**"]
+        if pain:
+            bits.append(f"needs: {', '.join(pain[:3])}")
+        if comps:
+            bits.append(f"comparing: {', '.join(comps)}")
+        if bud:
+            bits.append(f"budget: {bud}")
+        return {
+            "reply": " | ".join(bits) + f". Best Herbalife match: **{selected.recommended_product}**.",
+            "engine": "local-scout",
+            "suggested_dm": None,
+            "actions": [],
+        }
+
+    counts = snap["counts"]
+    total = sum(counts.values())
+    if any(k in q for k in ("stat", "pipeline", "summary", "how are my sales", "revenue", "report")):
+        return {
+            "reply": (
+                f"**Live CRM Stats:** Total Prospects Stored: {total} "
+                f"(New: {counts.get('new', 0)}, Waiting Reply: {counts.get('pending', 0)}, "
+                f"Calls Booked: {counts.get('call_scheduled', 0)}, Bought!: {counts.get('success', 0)}) · "
+                f"Sales Won: {curr}{snap['revenue']:.0f} · Upcoming Calls: {len(snap['upcoming_calls'])}"
+            ),
+            "engine": "local-scout",
+            "suggested_dm": None,
+            "actions": [{"type": "navigate", "label": "Open Smart Brain", "payload": {"view": "brain"}}],
+        }
+
+    if any(k in q for k in ("find", "scrape", "search", "new leads", "more people")):
+        return {
+            "reply": "Tap below to search Tamil Nadu, Karnataka, Kerala & Andhra Pradesh for fresh buyers right now!",
+            "engine": "local-scout",
+            "suggested_dm": None,
+            "actions": [{"type": "run_scrape", "label": "Find 10 New People", "payload": {}}],
+        }
+
+    return {
+        "reply": (
+            f"You have {counts.get('new', 0)} fresh leads and {counts.get('pending', 0)} waiting for follow-up. "
+            f"Ask me 'Who should I message first?', paste a customer objection ('too expensive' / 'side effects'), or ask to rewrite any DM!"
+        ),
+        "engine": "local-scout",
+        "suggested_dm": None,
+        "actions": [{"type": "navigate", "label": "Open Smart Brain", "payload": {"view": "brain"}}],
+    }
