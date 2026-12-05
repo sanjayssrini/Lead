@@ -202,8 +202,8 @@ export const api = {
       body: JSON.stringify(payload),
     }),
   listProducts: () => req<Product[]>("/api/products"),
-  loadHerbalifeCatalog: () =>
-    req<{ added_count: number; products: Product[] }>("/api/products/load-herbalife", {
+  loadStarterCatalog: () =>
+    req<{ added_count: number; products: Product[] }>("/api/products/load-starter", {
       method: "POST",
     }),
   createProduct: (payload: Omit<Product, "id" | "created_at">) =>

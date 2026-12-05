@@ -90,3 +90,27 @@ def test_rm3_expansion_and_comment_buyer_detection():
 
     prefixes = pick_next_prefixes(load_graph_state(None), ["belly fat", "hairfall"], ["Tamil Nadu"], count=3)
     assert "belly" not in prefixes
+
+
+def test_quora_rag_fusion_and_custom_keyword_priority():
+    from backend.discovery_engine import build_rag_fusion_queries, parse_social_opengraph_html
+    from backend.scraper import STATE_QUERY_ANCHORS
+
+    queries = build_rag_fusion_queries(
+        platform="quora",
+        terms=["rosemary hair serum", "scalp care", "protein"],
+        target_states=["Tamil Nadu", "Karnataka"],
+        state_anchors=STATE_QUERY_ANCHORS,
+        page_offset=1,
+    )
+    assert len(queries) == 6
+    assert all("site:quora.com" in q for q in queries)
+    assert "rosemary hair serum" in queries[0]
+
+    meta = parse_social_opengraph_html(
+        '<html><head><title>Which hair serum works best in Chennai hard water? - Quora</title>'
+        '<meta property="og:description" content="Looking for genuine local feedback on rosemary serum." /></head></html>',
+        "https://www.quora.com/Which-hair-serum-works-best-in-Chennai-hard-water",
+        "quora",
+    )
+    assert "Which hair serum works best in Chennai hard water?" in meta["text"]

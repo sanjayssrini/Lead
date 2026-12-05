@@ -114,7 +114,7 @@ export const TopNav: React.FC<TopNavProps> = ({
             type="button"
             className="btn btn-soft btn-sm outside-add-prod-btn"
             onClick={onQuickAddProduct}
-            title="Quickly add a Herbalife or custom product"
+            title="Quickly add a product or service"
           >
             <Plus size={14} />
             Add Product

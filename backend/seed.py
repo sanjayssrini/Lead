@@ -1,4 +1,4 @@
-"""Herbalife India product catalog, South India default settings, and sample lead loader."""
+"""Brand-agnostic starter product catalog, South India default settings, and sample lead loader."""
 
 from __future__ import annotations
 
@@ -20,177 +20,124 @@ LEGACY_GENERIC_PRODUCT_NAMES = {
     "Night Magnesium + Muscle Recovery Balm",
 }
 
-DEFAULT_PRODUCTS = [
+STARTER_PRODUCTS = [
     {
-        "name": "Herbalife Formula 1 Nutritional Shake Mix",
+        "name": "Daily Meal & Nutrition Shake",
         "category": "Weight Management & Meals",
-        "price": 2179.0,
-        "pitch": "balanced meal-replacement shake with protein, fiber, and 21 essential vitamins & minerals for healthy weight loss or nutrition",
+        "price": 1990.0,
+        "pitch": "balanced meal-replacement shake with protein, fiber, and essential vitamins for healthy weight management",
         "keywords": [
-            "formula 1", "f1 shake", "weight loss", "fat loss", "belly fat",
-            "meal replacement", "pcod", "pcos", "postpartum", "breakfast shake",
-            "wedding weight", "inch loss", "weight management", "herbalife shake",
+            "meal replacement", "weight loss", "fat loss", "belly fat",
+            "pcod", "pcos", "postpartum", "breakfast shake",
+            "wedding weight", "inch loss", "weight management",
         ],
-        "product_url": "https://www.herbalife.com/en-in",
+        "product_url": "",
     },
     {
-        "name": "Herbalife Personalized Protein Powder (PPP / Formula 3)",
+        "name": "Clean Soy & Whey Protein Blend",
         "category": "Protein & Toning",
-        "price": 1295.0,
-        "pitch": "clean soy + whey isolate blend that curbs evening snack cravings and protects lean muscle during weight loss",
+        "price": 1495.0,
+        "pitch": "clean protein isolate blend that curbs evening cravings and supports lean muscle toning",
         "keywords": [
-            "ppp", "personalized protein", "protein powder", "protein", "whey",
-            "vegetarian protein", "sugar cravings", "hunger", "fullness", "toning",
+            "protein powder", "protein", "whey", "plant protein",
+            "vegetarian protein", "sugar cravings", "hunger", "toning",
             "protein intake", "muscle", "low protein",
         ],
-        "product_url": "https://www.herbalife.com/en-in",
+        "product_url": "",
     },
     {
-        "name": "Herbalife Afresh Energy Drink Mix",
+        "name": "Green Tea & Botanical Energy Mix",
         "category": "Energy & Tea/Coffee Swap",
-        "price": 812.0,
-        "pitch": "low-calorie green tea & orange pekoe antioxidant drink that replaces sugary milk chai/coffee and clears afternoon sluggishness",
+        "price": 790.0,
+        "pitch": "low-calorie green tea antioxidant drink that replaces sugary milk chai/coffee and clears afternoon fatigue",
         "keywords": [
-            "afresh", "energy drink", "quit chai", "quit coffee", "quit tea",
+            "energy drink", "quit chai", "quit coffee", "quit tea",
             "3pm crash", "tired", "fatigue", "sleepy", "lethargic", "metabolism",
-            "office energy", "ginger lemon", "elaichi", "tulsi",
+            "office energy", "ginger lemon",
         ],
-        "product_url": "https://www.herbalife.com/en-in",
+        "product_url": "",
     },
     {
-        "name": "Herbalife Herbal Aloe Concentrate (Aloe Plus)",
+        "name": "Soothing Aloe & Gut Support",
         "category": "Digestive Wellness",
-        "price": 2050.0,
-        "pitch": "soothes stomach acidity, reduces post-meal heaviness & bloating, and helps boost daily hydration gently",
+        "price": 1650.0,
+        "pitch": "soothes stomach acidity, reduces post-meal heaviness & bloating, and supports gentle daily hydration",
         "keywords": [
-            "aloe", "herbal aloe", "acidity", "bloating", "gas", "indigestion",
+            "aloe", "acidity", "bloating", "gas", "indigestion",
             "gut health", "stomach", "heartburn", "acid reflux", "digestive",
         ],
-        "product_url": "https://www.herbalife.com/en-in",
+        "product_url": "",
     },
     {
-        "name": "Herbalife Active Fiber Complex",
+        "name": "Prebiotic & Soluble Fiber Complex",
         "category": "Digestive & Gut Cleanse",
-        "price": 2415.0,
-        "pitch": "soluble + insoluble fiber blend that relieves constipation, keeps digestion regular, and supports a healthy microbiome",
+        "price": 1850.0,
+        "pitch": "soluble + insoluble fiber blend that relieves constipation and supports a healthy gut microbiome",
         "keywords": [
-            "fiber", "active fiber", "constipation", "gut cleanse", "bowel",
+            "fiber", "constipation", "gut cleanse", "bowel",
             "bloated stomach", "digestion", "gut health", "prebiotic",
         ],
-        "product_url": "https://www.herbalife.com/en-in",
+        "product_url": "",
     },
     {
-        "name": "Herbalife Cell-U-Loss",
-        "category": "Contour & Fluid Balance",
-        "price": 1705.0,
-        "pitch": "herbal mineral formula that helps ease excess water retention, puffy face/ankles, and stubborn inch-loss plateaus",
-        "keywords": [
-            "cell-u-loss", "cellulite", "water retention", "water weight", "puffy",
-            "swelling", "inch loss", "plateau", "detox", "bloating",
-        ],
-        "product_url": "https://www.herbalife.com/en-in",
-    },
-    {
-        "name": "Herbalife HN Skin Booster (Marine Collagen)",
+        "name": "Marine Collagen Skin & Hair Booster",
         "category": "Skin, Hair & Bridal Glow",
-        "price": 3910.0,
-        "pitch": "hydrolyzed marine collagen peptides + vitamins C & B to improve skin elasticity, glow, and bridal/festive radiance",
+        "price": 2990.0,
+        "pitch": "hydrolyzed marine collagen peptides + vitamin C to improve skin glow, hair strength, and bridal radiance",
         "keywords": [
             "skin booster", "collagen", "skin glow", "dull skin", "bridal",
             "wedding", "hair fall", "hairfall", "hair loss", "losing hair", "losing my hair",
-            "hair thinning", "thinning", "hard water", "pigmentation", "fine lines", "anti aging", "vitamin c",
+            "hair thinning", "thinning", "hard water", "pigmentation", "anti aging", "vitamin c",
         ],
-        "product_url": "https://www.herbalife.com/en-in",
+        "product_url": "",
     },
     {
-        "name": "Herbalife24 Hydrate & CR7 Drive",
+        "name": "Electrolyte & Sports Hydration Mix",
         "category": "Sports & Summer Hydration",
-        "price": 1645.0,
-        "pitch": "low-sugar electrolyte sports fuel for South Indian humidity—ideal for runners, cyclists, cricket & daily gym sessions",
+        "price": 1350.0,
+        "pitch": "low-sugar electrolyte sports fuel for South Indian humidity—ideal for runners, cyclists & daily gym sessions",
         "keywords": [
-            "h24", "hydrate", "cr7", "electrolytes", "running", "marathon",
+            "hydrate", "electrolytes", "running", "marathon",
             "5k", "10k", "badminton", "cricket", "dehydration", "cramps", "sweat",
         ],
-        "product_url": "https://www.herbalife.com/en-in",
+        "product_url": "",
     },
     {
-        "name": "Herbalife24 Rebuild Strength",
-        "category": "Sports & Muscle Recovery",
-        "price": 4150.0,
-        "pitch": "NSF-certified tri-core protein + amino recovery shake built to rebuild sore muscles after heavy strength workouts",
-        "keywords": [
-            "rebuild strength", "herbalife24", "post workout", "muscle recovery",
-            "soreness", "strength training", "gym", "muscle gain", "workout recovery",
-        ],
-        "product_url": "https://www.herbalife.com/en-in",
-    },
-    {
-        "name": "Herbalife Joint Support",
+        "name": "Glucosamine Joint & Mobility Care",
         "category": "Joint & Mobility Care",
-        "price": 1990.0,
+        "price": 1790.0,
         "pitch": "glucosamine + herbal blend formulated to comfort stiff knees, stair pain, and everyday joint mobility",
         "keywords": [
             "joint", "joint pain", "knee pain", "stairs", "parents", "mother knee",
             "father knee", "arthritis", "stiffness", "mobility", "glucosamine",
         ],
-        "product_url": "https://www.herbalife.com/en-in",
+        "product_url": "",
     },
     {
-        "name": "Herbalife Herbalifeline (Omega-3)",
+        "name": "Pure Omega-3 Heart & Brain Softgels",
         "category": "Heart & Brain Wellness",
-        "price": 2540.0,
-        "pitch": "pure EPA + DHA omega-3 softgels without fishy aftertaste to support heart lipids, joints, and mental clarity",
+        "price": 2150.0,
+        "pitch": "pure EPA + DHA omega-3 softgels without fishy aftertaste to support heart lipids and mental clarity",
         "keywords": [
-            "omega 3", "herbalifeline", "fish oil", "heart health", "triglycerides",
+            "omega 3", "fish oil", "heart health", "triglycerides",
             "lipid profile", "cholesterol", "brain health",
         ],
-        "product_url": "https://www.herbalife.com/en-in",
+        "product_url": "",
     },
     {
-        "name": "Herbalife Beta Heart",
-        "category": "Heart & Cholesterol Care",
-        "price": 2160.0,
-        "pitch": "oat beta-glucan drink mix clinically shown to help manage healthy cholesterol levels alongside balanced meals",
-        "keywords": [
-            "beta heart", "cholesterol", "ldl", "heart", "blood pressure",
-            "oat beta glucan", "fatty liver", "annual checkup",
-        ],
-        "product_url": "https://www.herbalife.com/en-in",
-    },
-    {
-        "name": "Herbalife Xtra-Cal + Multivitamin (Formula 2)",
+        "name": "Calcium + Vitamin D3 Daily Support",
         "category": "Bone & Daily Micronutrients",
-        "price": 1225.0,
-        "pitch": "daily calcium + vitamin D + herbal mineral support for women's bone strength, back comfort, and steady energy",
+        "price": 1150.0,
+        "pitch": "daily calcium + vitamin D + mineral support for bone strength, back comfort, and steady energy",
         "keywords": [
-            "xtra-cal", "calcium", "vitamin d", "multivitamin", "formula 2",
-            "weakness", "back pain", "low energy", "women wellness", "deficiency",
+            "calcium", "vitamin d", "multivitamin", "weakness",
+            "back pain", "low energy", "women wellness", "deficiency",
         ],
-        "product_url": "https://www.herbalife.com/en-in",
-    },
-    {
-        "name": "Herbalife Vritilife Immune & Brain Health",
-        "category": "Ayurveda Immunity & Stress",
-        "price": 1550.0,
-        "pitch": "Ayurveda-inspired tulsi, brahmi, and ashwagandha wellness tablets for seasonal immunity, calm focus, and better sleep",
-        "keywords": [
-            "vritilife", "immunity", "immune", "brain fog", "stress", "focus",
-            "frequent cold", "sleep", "tulsi", "brahmi", "ayurveda",
-        ],
-        "product_url": "https://www.herbalife.com/en-in",
-    },
-    {
-        "name": "Herbalife Dinoshake (Kids Nutrition)",
-        "category": "Family & Kids Nutrition",
-        "price": 1140.0,
-        "pitch": "chocolate-flavored protein, calcium & vitamin nutrition shake loved by picky eaters and growing kids",
-        "keywords": [
-            "dinoshake", "kids protein", "child nutrition", "picky eater",
-            "fussy eater", "kids shake", "school tiffin", "growth",
-        ],
-        "product_url": "https://www.herbalife.com/en-in",
+        "product_url": "",
     },
 ]
+
+DEFAULT_PRODUCTS = STARTER_PRODUCTS
 
 SOUTH_INDIA_STATES = [
     "Tamil Nadu",
@@ -200,7 +147,7 @@ SOUTH_INDIA_STATES = [
 ]
 
 DEFAULT_SETTINGS = {
-    "brand_name": "StrideDesk Herbalife South India",
+    "brand_name": "StrideDesk South India",
     "client_name": "Maya",
     "target_region": "India",
     "target_states": list(SOUTH_INDIA_STATES),
@@ -211,18 +158,18 @@ DEFAULT_SETTINGS = {
     "target_keywords": [
         "weight loss",
         "belly fat",
-        "afresh",
-        "formula 1",
+        "protein powder",
+        "hair fall",
         "bloating acidity",
         "skin glow collagen",
         "knee joint pain",
         "pcod pcos diet",
         "quit chai coffee",
-        "protein powder",
-        "herbalife",
+        "fitness",
+        "nutrition",
         "postpartum weight",
     ],
-    "enabled_platforms": ["reddit", "instagram", "x", "threads", "facebook"],
+    "enabled_platforms": ["reddit", "instagram", "x", "threads", "facebook", "quora"],
     "reddit_subreddits": [
         "Chennai",
         "TamilNadu",
@@ -263,7 +210,7 @@ SAMPLE_CANDIDATES = [
         "display_name": "Divya Natarajan",
         "post_text": (
             "Anna Nagar, Chennai — looking for healthy weight loss nutrition and bloated stomach relief "
-            "after pregnancy without feeling weak during work. Anyone tried Formula 1 meal shake or herbal aloe?"
+            "after pregnancy without feeling weak during work. Anyone tried daily meal shakes or aloe support?"
         ),
         "post_url": "https://www.reddit.com/r/Chennai/comments/sample_si_01/",
         "external_post_id": "sample_si_tn_01",
@@ -274,7 +221,7 @@ SAMPLE_CANDIDATES = [
         "display_name": "Karthik Gowda",
         "post_text": (
             "Maga tired of 3pm energy crash in Whitefield Bengaluru office and drinking 4 sugary teas a day. "
-            "Looking to switch to clean metabolism energy drink like Afresh?"
+            "Looking to switch to a clean low-calorie green tea energy drink?"
         ),
         "post_url": "https://x.com/karthik_whitefield/status/2065657123619697201",
         "external_post_id": "sample_si_ka_02",
@@ -315,8 +262,8 @@ SAMPLE_CANDIDATES = [
 ]
 
 
-def seed_missing_herbalife_products(db: Session, remove_untouched_legacy: bool = False) -> tuple[list[Product], int]:
-    """Idempotently ensure the full Herbalife India product catalog is loaded without erasing custom products."""
+def seed_starter_products(db: Session, remove_untouched_legacy: bool = False) -> tuple[list[Product], int]:
+    """Idempotently load generic starter products without erasing user custom products."""
     existing = list(db.scalars(select(Product).order_by(Product.id.asc())).all())
     if remove_untouched_legacy and existing:
         existing_names = {p.name for p in existing}
@@ -328,7 +275,7 @@ def seed_missing_herbalife_products(db: Session, remove_untouched_legacy: bool =
 
     by_name = {p.name.strip().lower(): p for p in existing}
     added = 0
-    for prod in DEFAULT_PRODUCTS:
+    for prod in STARTER_PRODUCTS:
         if prod["name"].strip().lower() in by_name:
             continue
         db.add(
@@ -353,16 +300,7 @@ def seed_missing_herbalife_products(db: Session, remove_untouched_legacy: bool =
 
 
 def ensure_defaults(db: Session) -> dict:
-    """Seed editable Herbalife products and South India settings without overwriting user edits."""
-    existing_products = list(db.scalars(select(Product).order_by(Product.id.asc())).all())
-    if not existing_products:
-        seed_missing_herbalife_products(db, remove_untouched_legacy=False)
-    else:
-        existing_names = {p.name for p in existing_products}
-        # Upgrade untouched legacy sample catalog automatically so clients see full Herbalife lineup
-        if existing_names.issubset(LEGACY_GENERIC_PRODUCT_NAMES):
-            seed_missing_herbalife_products(db, remove_untouched_legacy=True)
-
+    """Seed South India settings without auto-populating products so new users add their own 3+ items."""
     setting_row = db.get(AppSetting, "app_config")
     if setting_row is None:
         setting_row = AppSetting(key="app_config", value_json=json.dumps(DEFAULT_SETTINGS))
@@ -409,7 +347,7 @@ def ensure_defaults(db: Session) -> dict:
 
 
 def load_sample_leads(db: Session, settings: dict):
-    """Explicitly load South India Herbalife buyer samples (TN, KA, KL, AP) with fresh timestamps."""
+    """Explicitly load South India buyer samples (TN, KA, KL, AP) with fresh timestamps."""
     from backend.scraper import ingest_candidates
 
     now = datetime.now(timezone.utc)
@@ -430,7 +368,7 @@ def load_sample_leads(db: Session, settings: dict):
         min_intent_score=0,
         tone=settings.get("default_dm_tone", "friendly"),
         client_name=settings.get("client_name", "Maya"),
-        extra_notes="Explicitly loaded South India (TN/KA/KL/AP) Herbalife buyer sample leads.",
+        extra_notes="Explicitly loaded South India (TN/KA/KL/AP) buyer sample leads.",
         target_states=settings.get("target_states", SOUTH_INDIA_STATES),
         south_india_only=False,  # sample leads already belong to TN/KA/KL/AP
         max_age_days=int(settings.get("max_post_age_days", 14) or 14),

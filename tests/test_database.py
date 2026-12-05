@@ -104,16 +104,16 @@ def test_firestore_session_hydrate_and_flush_diff():
     ):
         db, mem_engine, flush_fn = open_firestore_session(user)
         try:
-            # New account should auto-seed default products + app_config cleanly
+            # New account starts with 0 products (for 3-product onboarding) + app_config seeded
             from backend.models import Product
 
             prods = db.query(Product).all()
-            assert len(prods) >= 5
+            assert len(prods) == 0
             flush_fn()
             assert len(committed_diffs) == 1
             _, before_cnt, after_cnt, docs = committed_diffs[0]
             assert before_cnt == 0
-            assert after_cnt >= 6
+            assert after_cnt >= 1
             assert any(k.endswith("/app_settings/app_config") for k in docs)
         finally:
             db.close()

@@ -243,7 +243,7 @@ class ObjectionReplyIn(BaseModel):
 
 
 class SettingsPayload(BaseModel):
-    brand_name: str = "StrideDesk Herbalife South India"
+    brand_name: str = "StrideDesk South India"
     client_name: str = "Maya"
     target_region: str = "India"
     target_states: list[str] = Field(

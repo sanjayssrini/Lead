@@ -106,7 +106,7 @@ export const FocusCard: React.FC<FocusCardProps> = ({
 
   const handleCopyWarmup = async () => {
     if (!customer.warmup_comment) return;
-    await navigator.clipboard?.writeText(customer.warmup_comment).catch(() => {});
+    await navigator.clipboard?.writeText(customer.warmup_comment).catch(() => { });
     setWarmupCopied(true);
     setTimeout(() => setWarmupCopied(false), 2000);
   };
@@ -201,11 +201,11 @@ export const FocusCard: React.FC<FocusCardProps> = ({
 
         <div className="post-quote">{customer.post_text}</div>
 
-        {/* Why StrideDesk matched + Smart Herbalife Combo */}
+        {/* Why StrideDesk matched + Smart Product Combo */}
         <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
             <span className="product-chip">
-              Best Herbalife match: {customer.recommended_product} ({currencySymbol}
+              Best product match: {customer.recommended_product} ({currencySymbol}
               {customer.deal_value.toFixed(0)})
             </span>
             {customer.bundle_suggestion && customer.bundle_suggestion !== customer.recommended_product && (
@@ -366,7 +366,7 @@ export const FocusCard: React.FC<FocusCardProps> = ({
                     type="button"
                     className="btn btn-soft btn-sm"
                     onClick={() => {
-                      navigator.clipboard?.writeText(objectionResult.suggested_reply).catch(() => {});
+                      navigator.clipboard?.writeText(objectionResult.suggested_reply).catch(() => { });
                       setDraft(objectionResult.suggested_reply);
                     }}
                   >

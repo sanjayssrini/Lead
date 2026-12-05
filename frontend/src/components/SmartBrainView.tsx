@@ -230,7 +230,7 @@ export const SmartBrainView: React.FC<SmartBrainViewProps> = ({
       {(brain?.reorder_due_leads?.length || 0) > 0 && (
         <div className="panel">
           <h2 style={{ display: "flex", alignItems: "center", gap: 8 }}>
-            <CalendarCheck size={17} color="var(--status-call)" /> Day-21 Herbalife Shake Refills Approaching
+            <CalendarCheck size={17} color="var(--status-call)" /> Day-21 Refill &amp; Check-In Reminders
           </h2>
           <div className="cards-grid" style={{ marginTop: 12 }}>
             {(brain?.reorder_due_leads || []).map((c) => (

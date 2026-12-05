@@ -84,7 +84,7 @@ from backend.seed import (
     DEFAULT_SETTINGS,
     ensure_defaults,
     load_sample_leads,
-    seed_missing_herbalife_products,
+    seed_starter_products,
 )
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -522,7 +522,7 @@ def update_customer(customer_id: int, payload: CustomerUpdate, db: Session = Dep
                         start_at=refill_dt,
                         duration_mins=15,
                         meeting_link="",
-                        notes="21-Day transformation progress check & monthly Herbalife refill reminder.",
+                        notes="21-Day customer progress check & monthly refill reminder.",
                         calendar_synced=False,
                     )
                 )
@@ -707,7 +707,7 @@ def record_followup(customer_id: int, db: Session = Depends(get_db)):
 
 @app.post("/api/customers/{customer_id}/objection-reply")
 def objection_reply(customer_id: int, payload: ObjectionReplyIn, db: Session = Depends(get_db)):
-    """SalesBot Persuasion / Objection Buster for Herbalife pricing, safety, doctor, or time doubts."""
+    """SalesBot Persuasion / Objection Buster for pricing, safety, doctor, or time doubts."""
     cust = db.get(Customer, customer_id)
     if not cust:
         raise HTTPException(status_code=404, detail="Customer not found")
@@ -734,7 +734,7 @@ def regenerate_dm(
         username=cust.username,
         display_name=cust.display_name,
         post_text=cust.post_text,
-        recommended_product=cust.recommended_product or "Herbalife Formula 1 Nutritional Shake Mix",
+        recommended_product=cust.recommended_product or "Your Featured Product",
         pain_points=_json_list(cust.pain_points_json),
         tone=tone,
         client_name=settings.get("client_name", "Maya"),
@@ -1093,10 +1093,10 @@ def list_products(db: Session = Depends(get_db)):
     ]
 
 
-@app.post("/api/products/load-herbalife")
-def load_herbalife_catalog(db: Session = Depends(get_db)):
-    """Idempotently load all 15 Herbalife India products while preserving user custom products."""
-    prods, added = seed_missing_herbalife_products(db, remove_untouched_legacy=False)
+@app.post("/api/products/load-starter")
+def load_starter_catalog(db: Session = Depends(get_db)):
+    """Idempotently load generic starter products while preserving user custom products."""
+    prods, added = seed_starter_products(db, remove_untouched_legacy=False)
     return {
         "added_count": added,
         "products": [

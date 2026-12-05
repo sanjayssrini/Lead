@@ -1,5 +1,5 @@
 """Async South-India-focused social scout (Reddit, Instagram, X, Threads, Facebook)
-with strict TN/KA/KL/AP geo-filtering, recency cutoffs, dynamic Herbalife query routing,
+with strict TN/KA/KL/AP geo-filtering, recency cutoffs, dynamic product query routing,
 and permanent SQLite/Firestore deduplication."""
 
 from __future__ import annotations
@@ -1268,8 +1268,8 @@ async def _discover_platform_via_framework(
         canonicalize_fn=canonicalize_url,
         fallback_search_fn=_fallback_fn,
         max_per_query=max(7, min(12, limit)),
-        enrich_opengraph=(platform in ("instagram", "threads")),
-        max_enrich=min(4, max(3, limit)),
+        enrich_opengraph=(platform in ("instagram", "threads", "quora")),
+        max_enrich=min(5, max(3, limit)),
         search_sem=search_sem,
         page_offset=page_offset,
         http_client=client,
@@ -1462,10 +1462,57 @@ async def _discover_platform_via_framework(
                     "query_verified_region": str(cand.get("query_state") or ""),
                 }
             )
+        elif platform == "quora":
+            if "quora.com/" not in real.lower() or not parts:
+                continue
+            first_seg = parts[0].lower()
+            if first_seg in ("topic", "profile", "about", "contact", "spaces", "search", "login"):
+                continue
+            slug = parts[-1] if parts else ""
+            if len(slug) < 6:
+                continue
+            if not _is_relevant_social_buyer_text(f"{title} {clean_text}", terms):
+                continue
+            dt = _parse_any_datetime(raw_date_hint)
+            if dt and not _is_within_age_limit(dt, max_age_days):
+                continue
+            post_id = hashlib.sha1(canonicalize_url(real).encode("utf-8")).hexdigest()[:16]
+            if post_id in seen_ids:
+                continue
+            seen_ids.add(post_id)
+            clean_q = re.sub(r"\s*-\s*Quora\s*$", "", title or slug.replace("-", " "), flags=re.IGNORECASE).strip()
+            items.append(
+                {
+                    "platform": "quora",
+                    "username": f"quora_{post_id[:8]}",
+                    "display_name": clean_q[:72] or "Quora Question",
+                    "profile_url": real,
+                    "external_post_id": f"qu_{post_id}",
+                    "post_url": real,
+                    "post_text": f"{clean_q} — {clean_text}" if clean_q and clean_q not in clean_text else clean_text,
+                    "post_created_at": dt.isoformat() if dt else "",
+                    "query_verified_region": str(cand.get("query_state") or ""),
+                }
+            )
 
     eng_tag = "+".join(engines) if engines else "RRF"
-    enrich_tag = "+Scrapling" if platform in ("instagram", "threads") else ""
+    enrich_tag = "+Scrapling" if platform in ("instagram", "threads", "quora") else ""
     return items, f"{platform.title()} ({eng_tag}+RRF{enrich_tag}): {len(items)} fresh leads"
+
+
+async def _scrape_quora_async(
+    client: httpx.AsyncClient,
+    sem: asyncio.Semaphore,
+    keywords: list[str],
+    limit: int,
+    target_states: Optional[list[str]] = None,
+    page_offset: int = 1,
+    max_age_days: int = 14,
+    search_sem: Optional[asyncio.Semaphore] = None,
+) -> tuple[list[dict[str, Any]], str]:
+    return await _discover_platform_via_framework(
+        "quora", client, sem, keywords, limit, target_states, page_offset, max_age_days, search_sem=search_sem
+    )
 
 
 async def _scrape_x_async(
@@ -2049,7 +2096,7 @@ async def run_live_scrape_async(
     rm3_state = _get_json_setting(db, "rm3_feedback_state")
     saved_rm3_terms = [str(t) for t in (rm3_state.get("terms") or []) if isinstance(t, str) and t.strip()]
     web_keywords = list(keywords)
-    if len(web_keywords) > 2 and saved_rm3_terms and any(int(search_offsets.get(p, 1) or 1) > 1 for p in ("x", "instagram", "facebook", "threads")):
+    if len(web_keywords) > 2 and saved_rm3_terms and any(int(search_offsets.get(p, 1) or 1) > 1 for p in ("x", "instagram", "facebook", "threads", "quora")):
         for rt in saved_rm3_terms[:2]:
             if rt.lower() not in {k.lower() for k in web_keywords}:
                 web_keywords.append(rt)
@@ -2142,6 +2189,19 @@ async def run_live_scrape_async(
                             page_offset=offset,
                             max_age_days=fresh_days,
                             strict_official=strict_official,
+                            search_sem=search_sem,
+                        ),
+                    )
+                )
+            elif plat == "quora":
+                tasks.append(
+                    _bounded(
+                        plat,
+                        _scrape_quora_async(
+                            shared_client, sem, keywords=web_keywords, limit=limit_per_platform,
+                            target_states=chosen_states,
+                            page_offset=offset,
+                            max_age_days=fresh_days,
                             search_sem=search_sem,
                         ),
                     )

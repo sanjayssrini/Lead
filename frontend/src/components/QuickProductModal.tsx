@@ -10,70 +10,62 @@ interface QuickProductModalProps {
   onSaved: (product: Product, isEdit: boolean) => void;
 }
 
-const HERBALIFE_TEMPLATES = [
+const STARTER_TEMPLATES = [
   {
-    label: "Formula 1 Shake",
-    name: "Herbalife Formula 1 Nutritional Shake Mix",
+    label: "Meal & Nutrition Shake",
+    name: "Daily Meal & Nutrition Shake",
     category: "Weight Management & Meals",
-    price: 2179,
-    keywords: "formula 1, weight loss, belly fat, meal replacement, pcod, postpartum, inch loss",
-    pitch: "balanced meal-replacement shake with protein, fiber, and 21 vitamins for healthy weight loss",
+    price: 1990,
+    keywords: "meal replacement, weight loss, belly fat, pcod, postpartum, inch loss",
+    pitch: "balanced meal-replacement shake with protein, fiber, and essential vitamins for healthy weight management",
   },
   {
-    label: "Afresh Energy",
-    name: "Herbalife Afresh Energy Drink Mix",
+    label: "Energy & Focus Mix",
+    name: "Green Tea & Botanical Energy Mix",
     category: "Energy & Tea/Coffee Swap",
-    price: 812,
-    keywords: "afresh, tired, fatigue, quit chai, quit coffee, 3pm crash, metabolism, ginger lemon",
+    price: 790,
+    keywords: "energy drink, tired, fatigue, quit chai, quit coffee, 3pm crash, metabolism",
     pitch: "low-calorie green tea antioxidant lift that replaces sugary milk tea/coffee without jitters",
   },
   {
-    label: "Protein (PPP)",
-    name: "Herbalife Personalized Protein Powder (PPP)",
+    label: "Protein Blend",
+    name: "Clean Soy & Whey Protein Blend",
     category: "Protein & Toning",
-    price: 1295,
-    keywords: "ppp, personalized protein, protein powder, vegetarian protein, cravings, toning",
-    pitch: "clean soy + whey protein boost that controls evening hunger cravings and supports toning",
+    price: 1495,
+    keywords: "protein powder, whey, vegetarian protein, cravings, toning, muscle",
+    pitch: "clean protein boost that controls evening hunger cravings and supports toning",
   },
   {
-    label: "Herbal Aloe",
-    name: "Herbalife Herbal Aloe Concentrate (Aloe Plus)",
+    label: "Gut & Aloe Support",
+    name: "Soothing Aloe & Gut Support",
     category: "Digestive Wellness",
-    price: 2050,
+    price: 1650,
     keywords: "aloe, acidity, bloating, gas, indigestion, gut health, heartburn",
     pitch: "soothes stomach acidity, reduces post-meal bloating, and supports gentle daily hydration",
   },
   {
-    label: "HN Skin Booster",
-    name: "Herbalife HN Skin Booster (Marine Collagen)",
+    label: "Skin & Hair Collagen",
+    name: "Marine Collagen Skin & Hair Booster",
     category: "Skin, Hair & Bridal Glow",
-    price: 3910,
+    price: 2990,
     keywords: "skin booster, collagen, skin glow, dull skin, bridal, wedding glow, hair fall",
-    pitch: "hydrolyzed marine collagen peptides + vitamins for glowing skin and bridal radiance",
+    pitch: "hydrolyzed marine collagen peptides + vitamins for glowing skin and hair strength",
   },
   {
-    label: "Joint Support",
-    name: "Herbalife Joint Support",
+    label: "Joint Care",
+    name: "Glucosamine Joint & Mobility Care",
     category: "Joint & Mobility Care",
-    price: 1990,
+    price: 1790,
     keywords: "joint pain, knee pain, stairs, parents knee, arthritis, mobility, glucosamine",
     pitch: "glucosamine + herbal formula supporting comfortable knees and everyday mobility",
   },
   {
-    label: "H24 Hydrate",
-    name: "Herbalife24 Hydrate & CR7 Drive",
+    label: "Sports Hydration",
+    name: "Electrolyte & Sports Hydration Mix",
     category: "Sports & Summer Hydration",
-    price: 1645,
-    keywords: "h24, hydrate, cr7, electrolytes, running, marathon, cramps, dehydration",
+    price: 1350,
+    keywords: "hydrate, electrolytes, running, marathon, cramps, dehydration",
     pitch: "electrolyte sports hydration tailored for South Indian summer workouts & runners",
-  },
-  {
-    label: "Dinoshake (Kids)",
-    name: "Herbalife Dinoshake (Kids Nutrition)",
-    category: "Family & Kids Nutrition",
-    price: 1140,
-    keywords: "dinoshake, kids protein, picky eater, fussy eater, child nutrition, growth",
-    pitch: "delicious chocolate protein, calcium & vitamin nutrition shake for growing kids",
   },
 ];
 
@@ -100,7 +92,7 @@ export const QuickProductModal: React.FC<QuickProductModalProps> = ({
     }
   }, [editingProduct]);
 
-  const applyTemplate = (tpl: (typeof HERBALIFE_TEMPLATES)[number]) => {
+  const applyTemplate = (tpl: (typeof STARTER_TEMPLATES)[number]) => {
     setName(tpl.name);
     setCategory(tpl.category);
     setPrice(tpl.price);
@@ -144,7 +136,7 @@ export const QuickProductModal: React.FC<QuickProductModalProps> = ({
               {editingProduct ? "Edit Product" : "Add Product Quickly"}
             </h2>
             <div style={{ fontSize: 12.5, color: "var(--ink-secondary)" }}>
-              Tap a 1-click Herbalife template below or type your own custom product.
+              Tap a 1-click starter template below or type your own custom product.
             </div>
           </div>
           <button type="button" className="btn btn-sm" onClick={onClose}>
@@ -155,10 +147,10 @@ export const QuickProductModal: React.FC<QuickProductModalProps> = ({
         {!editingProduct && (
           <div style={{ marginBottom: 12 }}>
             <div style={{ fontSize: 12, fontWeight: 700, color: "var(--ink-secondary)", marginBottom: 6, display: "flex", alignItems: "center", gap: 5 }}>
-              <Sparkles size={13} color="var(--accent)" /> 1-Tap Herbalife India Presets:
+              <Sparkles size={13} color="var(--accent)" /> 1-Tap Quick Templates:
             </div>
             <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-              {HERBALIFE_TEMPLATES.map((t) => (
+              {STARTER_TEMPLATES.map((t) => (
                 <button
                   key={t.label}
                   type="button"

@@ -57,6 +57,7 @@ _PLATFORM_DOMAINS: dict[str, tuple[str, ...]] = {
     "facebook": ("facebook.com",),
     "x": ("x.com", "twitter.com"),
     "reddit": ("reddit.com",),
+    "quora": ("quora.com",),
 }
 
 
@@ -117,12 +118,14 @@ def build_rag_fusion_queries(
     raw_terms = [_format_topic_token(t) for t in terms if t and t.strip()]
     clean_terms = [t for t in dict.fromkeys(raw_terms) if t] or ["hairfall", "weight loss", "fitness"]
     if len(clean_terms) > 2:
+        # Preserve the user's top 2 primary product keywords first, then rank remaining terms by buyer priority
         priority_map = {k: i for i, k in enumerate(_BUYER_PRIORITY_ORDER)}
-        clean_terms = sorted(
-            clean_terms,
+        head_terms = clean_terms[:2]
+        tail_sorted = sorted(
+            clean_terms[2:],
             key=lambda tok: priority_map.get(tok.lower(), 50),
         )
-        # Normalize "hair fall" -> "hairfall" on search engines when searching broad consumer pain
+        clean_terms = head_terms + tail_sorted
         clean_terms = [("hairfall" if tok.lower() == "hair fall" else tok) for tok in clean_terms]
         clean_terms = list(dict.fromkeys(clean_terms))
 
@@ -156,11 +159,15 @@ def build_rag_fusion_queries(
     c3 = _pick_city(3) if len(rotated) > 3 else _pick_city(0, alt=1)
     c0_alt = _pick_city(0, alt=1)
 
+    st0 = rotated[0]
+    st1 = rotated[1 % len(rotated)]
+
     if platform == "instagram":
         return [
             f"site:instagram.com/p {c0} {kw_0}",
             f"site:instagram.com/reel {c1} {kw_1}",
-            f"site:instagram.com {c1} {kw_2}",
+            f"site:instagram.com {c0} {kw_0}",
+            f"site:instagram.com {st0} {kw_2}",
             f"site:instagram.com/p {c2} {kw_0}",
             f"site:instagram.com/reel {c3} {kw_3}",
         ]
@@ -168,17 +175,28 @@ def build_rag_fusion_queries(
         return [
             f"site:threads.com {c0} {kw_0}",
             f"site:threads.com {c1} {kw_1}",
+            f"site:threads.com {st0} {kw_0}",
             f"site:threads.com {c2} {kw_2}",
             f"site:threads.com {c3} {kw_0}",
-            f"site:threads.com {c0_alt} {kw_1}",
+            f"site:threads.net {c0_alt} {kw_1}",
         ]
     if platform == "facebook":
         return [
+            f"site:facebook.com/groups {c0} {kw_0}",
             f"site:facebook.com {c1} {kw_0}",
             f"site:facebook.com {c0} {kw_1}",
             f"site:facebook.com/groups {c2} {kw_2}",
-            f"site:facebook.com {c3} {kw_0}",
-            f"site:facebook.com/groups {c0} {kw_3}",
+            f"site:facebook.com {st1} {kw_0}",
+            f"site:facebook.com {c3} {kw_3}",
+        ]
+    if platform == "quora":
+        return [
+            f"site:quora.com {c0} {kw_0}",
+            f"site:quora.com best {kw_0} {c1}",
+            f"site:quora.com {st0} {kw_1}",
+            f"site:quora.com {c2} {kw_0}",
+            f"site:quora.com {c3} {kw_2}",
+            f"site:quora.com recommend {kw_0} {st1}",
         ]
     if platform == "reddit":
         return [
@@ -186,8 +204,9 @@ def build_rag_fusion_queries(
             f"site:reddit.com {c1} {kw_1}",
         ]
     return [
-        f"site:x.com {c1} {kw_0}",
-        f"site:x.com {c0} {kw_1}",
+        f"site:x.com {c0} {kw_0}",
+        f"site:x.com {c1} {kw_1}",
+        f"site:x.com {st0} {kw_0}",
         f"site:x.com {c2} {kw_0}",
         f"site:x.com {c3} {kw_2}",
         f"site:x.com {c0_alt} {kw_0}",
@@ -458,6 +477,13 @@ def parse_social_opengraph_html(html_text: str, final_url: str, platform: str) -
             if name_part:
                 display_name = name_part
 
+    elif platform == "quora":
+        q_title = re.sub(r"\s*-\s*Quora\s*$", "", og_title or "", flags=re.IGNORECASE).strip()
+        if q_title and og_desc:
+            clean_text = f"{q_title} — {og_desc}".strip()
+        elif q_title:
+            clean_text = q_title
+
     return {
         "text": clean_text,
         "handle": handle,
@@ -529,16 +555,20 @@ async def discover_social_candidates_async(
     engines_used: list[str] = []
     gate = search_sem or asyncio.Semaphore(4)
 
-    async def _run_lens(idx: int, q: str) -> list[dict[str, Any]]:
+    async def _run_yahoo_lens(q: str) -> list[dict[str, Any]]:
         async with gate:
             rows = await _async_yahoo_get(http_client, q, platform, timelimit, page_offset)
             if not rows and timelimit == "w":
                 rows = await _async_yahoo_get(http_client, q, platform, "m", page_offset)
-            if not rows:
-                rows = await asyncio.to_thread(_run_ddgs_query_sync, q, "yahoo", timelimit, max_per_query, platform)
             return rows
 
-    lens_results = await asyncio.gather(*[_run_lens(i, q) for i, q in enumerate(queries[:4])], return_exceptions=True)
+    async def _run_ddgs_lens(q: str) -> list[dict[str, Any]]:
+        async with gate:
+            return await asyncio.to_thread(_run_ddgs_query_sync, q, "auto", timelimit, max_per_query, platform)
+
+    # Dual-engine parallel ensemble: Yahoo (primp) across up to 5 lenses + DDGS (auto) across top 2 lenses
+    coros = [_run_yahoo_lens(q) for q in queries[:5]] + [_run_ddgs_lens(q) for q in queries[:2]]
+    lens_results = await asyncio.gather(*coros, return_exceptions=True)
     for res in lens_results:
         if isinstance(res, list) and res:
             for item in res:
@@ -576,11 +606,14 @@ async def discover_social_candidates_async(
     if not fused:
         return [], engines_used
 
-    if enrich_opengraph and platform in ("instagram", "threads"):
+    if enrich_opengraph and platform in ("instagram", "threads", "quora"):
         targets = [
             item
             for item in fused[:max_enrich]
-            if any(seg in item["href"].lower() for seg in ("/reel/", "/p/", "/post/", "/@"))
+            if (
+                platform == "quora"
+                or any(seg in item["href"].lower() for seg in ("/reel/", "/p/", "/post/", "/@"))
+            )
         ]
         if targets:
             try:

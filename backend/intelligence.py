@@ -1,4 +1,4 @@
-"""Smart Intelligence Engine: South India geo-NLP (Dravidian code-mix), Herbalife matcher,
+"""Smart Intelligence Engine: South India geo-NLP (Dravidian code-mix), product matcher,
 Golden-Hour decay scoring, 3-step SalesBot persuasion, Objection Buster, and Smart Brain."""
 
 from __future__ import annotations
@@ -563,14 +563,14 @@ def _match_product(
     products: list[Product],
     target_keywords: Optional[list[str]] = None,
 ) -> tuple[str, float, str, str, float]:
-    """Match the exact Herbalife product + smart wellness combo bundle cleanly."""
+    """Match the best product from the user's catalog + smart complementary bundle cleanly."""
     if not products:
         return (
-            "Herbalife Formula 1 Nutritional Shake Mix",
-            2179.0,
-            "balanced daily nutrition & healthy weight management shake",
-            "Formula 1 Shake + Afresh Energy Mix",
-            2991.0,
+            "Your Featured Product",
+            1499.0,
+            "tailored solution for your daily wellness & lifestyle goal",
+            "Featured Starter Bundle",
+            2499.0,
         )
 
     active_prods = [p for p in products if p.active] or products
@@ -604,7 +604,7 @@ def _match_product(
     scored.sort(key=lambda item: item[0], reverse=True)
     best_score, best_product = scored[0]
 
-    # Secondary complementary product for a smart Herbalife combo bundle
+    # Secondary complementary product for a smart combo bundle
     bundle_name = best_product.name
     bundle_price = float(best_product.price or 0.0)
     for sc2, second in scored[1:4]:
@@ -701,8 +701,8 @@ def draft_dm_message(
         )
     return (
         f"Hey {first}! Just {context_hook} and totally get that. "
-        f"I guide local customers on Herbalife nutrition and {recommended_product} has been super helpful for this exact goal. "
-        f"Zero pressure at all—happy to share the routine & details if you're still looking!"
+        f"I help local customers across {region_state or 'South India'} and {recommended_product} has been super helpful for this exact goal. "
+        f"Zero pressure at all—happy to share the details if you're still looking!"
     )
 
 
@@ -710,7 +710,7 @@ def generate_objection_reply(customer: Customer, reply_text: str, tone: str = "f
     """Classify prospect hesitation (Price / Safety / Doctor / Time / MLM) and draft a confident calm reply."""
     low = (reply_text or "").lower()
     first = _extract_first_name(customer.display_name, customer.username)
-    prod = customer.recommended_product or "Herbalife Formula 1"
+    prod = customer.recommended_product or "our flagship product"
     price = float(customer.deal_value or 2179.0)
     per_day = max(25, round(price / 30))
 
@@ -730,9 +730,9 @@ def generate_objection_reply(customer: Customer, reply_text: str, tone: str = "f
             "detected_objection": "Safety & Ingredient Doubt",
             "strategy": "Lead with transparency, FSSAI label clarity, water intake & physician openness",
             "suggested_reply": (
-                f"Really smart question to ask, {first}. Authentic Herbalife India products are FSSAI-licensed daily nutrition foods "
-                f"(soy/whey protein, vitamins, fiber, botanicals) meant alongside balanced home meals and proper water intake—not steroids or fat-burners. "
-                f"I always share the exact ingredient label upfront so you or your doctor can check every single item comfortably!"
+                f"Really smart question to ask, {first}. All ingredients and quality details for {prod} "
+                f"are transparently listed upfront alongside everyday usage guidance—no harsh shortcuts or hidden additives. "
+                f"I always share the exact label upfront so you or your doctor can check every single item comfortably!"
             ),
         }
 

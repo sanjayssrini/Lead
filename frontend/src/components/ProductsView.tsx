@@ -23,7 +23,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
   onNotify,
 }) => {
   const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
-  const [busyHerbalife, setBusyHerbalife] = useState(false);
+  const [busyStarter, setBusyStarter] = useState(false);
   const [catFilter, setCatFilter] = useState<string>("All");
 
   const categories = ["All", ...Array.from(new Set(products.map((p) => p.category || "Wellness")))];
@@ -50,18 +50,18 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
     onNotify(updated.active ? `"${p.name}" turned ON for lead matching.` : `"${p.name}" paused.`);
   };
 
-  const handleLoadAllHerbalife = async () => {
-    setBusyHerbalife(true);
+  const handleLoadStarterPack = async () => {
+    setBusyStarter(true);
     try {
-      const res = await api.loadHerbalifeCatalog();
+      const res = await api.loadStarterCatalog();
       onProductsChanged(res.products);
       onNotify(
         res.added_count > 0
-          ? `Added ${res.added_count} Herbalife India products to your catalog!`
-          : "All 15 Herbalife India products are already loaded!"
+          ? `Added ${res.added_count} starter products to your catalog!`
+          : "All starter products are already loaded!"
       );
     } finally {
-      setBusyHerbalife(false);
+      setBusyStarter(false);
     }
   };
 
@@ -69,7 +69,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
     <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
       <div className="desk-header">
         <div>
-          <h1>Herbalife &amp; Custom Products ({products.length})</h1>
+          <h1>My Products &amp; Services ({products.length})</h1>
           <p>Add, edit, or remove products in 1 tap—or click <strong>Find Buyers</strong> on any item to search South India specifically for it!</p>
         </div>
         <div className="desk-actions">
@@ -79,10 +79,10 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
           <button
             type="button"
             className="btn"
-            onClick={handleLoadAllHerbalife}
-            disabled={busyHerbalife}
+            onClick={handleLoadStarterPack}
+            disabled={busyStarter}
           >
-            <Sparkles size={14} /> {busyHerbalife ? "Loading..." : "Load All Herbalife India"}
+            <Sparkles size={14} /> {busyStarter ? "Loading..." : "Load Starter Templates"}
           </button>
         </div>
       </div>

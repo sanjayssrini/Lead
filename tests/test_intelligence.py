@@ -54,15 +54,16 @@ def test_indian_audience_defaults_and_reddit_x_enabled(client):
     cfg = client.get("/api/settings").json()
     assert cfg["target_region"] == "India"
     assert cfg["currency_symbol"] == "₹"
-    assert set(cfg["enabled_platforms"]) == {"reddit", "instagram", "x", "threads", "facebook"}
+    assert set(cfg["enabled_platforms"]) == {"reddit", "instagram", "x", "threads", "facebook", "quora"}
     assert "bluesky" not in cfg["enabled_platforms"]
     assert "mastodon" not in cfg["enabled_platforms"]
     assert "lemmy" not in cfg["enabled_platforms"]
     assert cfg["reddit_search_all"] is True
     assert "Fitness_India" in cfg["reddit_subreddits"]
 
-    prods = client.get("/api/products").json()
-    assert any(p["price"] >= 799.0 for p in prods)
+    assert client.get("/api/products").json() == []
+    starter_prods = client.post("/api/products/load-starter").json()["products"]
+    assert any(p["price"] >= 799.0 for p in starter_prods)
 
 
 def test_smart_competitor_budget_timestamp_and_subreddit_assistant(client):

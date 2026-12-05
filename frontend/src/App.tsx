@@ -20,6 +20,7 @@ import { CalendarView } from "./components/CalendarView";
 import { FocusCard } from "./components/FocusCard";
 import { LeadCard } from "./components/LeadCard";
 import { LeadDrawer } from "./components/LeadDrawer";
+import { OnboardingWizard } from "./components/OnboardingWizard";
 import { ProductsView } from "./components/ProductsView";
 import { QuickAddModal } from "./components/QuickAddModal";
 import { QuickProductModal } from "./components/QuickProductModal";
@@ -49,6 +50,7 @@ const APPS_LIST = [
   { id: "x", label: "X (Twitter)" },
   { id: "threads", label: "Threads" },
   { id: "facebook", label: "Facebook" },
+  { id: "quora", label: "Quora" },
 ];
 
 const SOUTH_STATES = [
@@ -58,39 +60,39 @@ const SOUTH_STATES = [
   { id: "Andhra Pradesh", short: "Andhra Pradesh" },
 ];
 
-const HERBALIFE_TOPIC_PRESETS = [
+const DISCOVERY_TOPIC_PRESETS = [
   {
-    label: "Weight Loss & Formula 1",
-    keywords: ["weight loss", "belly fat", "formula 1", "meal replacement", "inch loss"],
+    label: "Weight & Fat Loss",
+    keywords: ["weight loss", "belly fat", "meal replacement", "inch loss"],
     subs: ["Chennai", "bangalore", "Kochi", "Fitness_India"],
   },
   {
-    label: "Afresh & 3PM Energy",
-    keywords: ["afresh", "fatigue", "3pm crash", "quit chai", "quit coffee", "energy"],
+    label: "Energy & Focus",
+    keywords: ["fatigue", "3pm crash", "quit chai", "quit coffee", "energy"],
     subs: ["Chennai", "bengaluru", "Kochi", "andhra_pradesh"],
   },
   {
-    label: "Bloating & Herbal Aloe",
+    label: "Gut & Digestion",
     keywords: ["bloating", "acidity", "aloe", "constipation", "gut health"],
     subs: ["Fitness_India", "TwoXIndia", "Chennai", "bangalore"],
   },
   {
-    label: "Skin Booster & Glow",
-    keywords: ["skin booster", "collagen", "skin glow", "bridal", "hair fall"],
+    label: "Skin & Hair Care",
+    keywords: ["collagen", "skin glow", "bridal", "hair fall", "hairloss"],
     subs: ["IndianSkincareAddicts", "TwoXIndia", "Kochi", "Chennai"],
   },
   {
-    label: "Joints & Parents Care",
+    label: "Joints & Mobility",
     keywords: ["joint pain", "knee pain", "calcium", "vitamin d", "cholesterol"],
     subs: ["Chennai", "bangalore", "Kochi", "andhra_pradesh"],
   },
   {
-    label: "PCOS & Postpartum",
-    keywords: ["pcod", "pcos", "postpartum", "personalized protein", "protein"],
+    label: "PCOS & Fitness",
+    keywords: ["pcod", "pcos", "postpartum", "protein powder", "protein"],
     subs: ["TwoXIndia", "Fitness_India", "bangalore", "Kochi"],
   },
   {
-    label: "Sports & H24 Hydration",
+    label: "Sports & Hydration",
     keywords: ["electrolytes", "hydrat", "running", "marathon", "muscle recovery"],
     subs: ["Fitness_India", "indianfitness", "bengaluru", "Chennai"],
   },
@@ -115,13 +117,15 @@ export function App() {
   const [inboxMode, setInboxMode] = useState<"focus" | "grid">("focus");
   const [focusIndex, setFocusIndex] = useState(0);
   const [selectedTopics, setSelectedTopics] = useState<string[]>([
-    "Weight Loss & Formula 1",
-    "Afresh & 3PM Energy",
-    "Bloating & Herbal Aloe",
-    "Skin Booster & Glow",
-    "PCOS & Postpartum",
+    "Weight & Fat Loss",
+    "Energy & Focus",
+    "Gut & Digestion",
+    "Skin & Hair Care",
+    "PCOS & Fitness",
   ]);
   const [customTopic, setCustomTopic] = useState("");
+  const [initialLoaded, setInitialLoaded] = useState(false);
+  const [onboardingDismissed, setOnboardingDismissed] = useState(false);
 
   const [pipelineStatusFilter, setPipelineStatusFilter] = useState<string>("all");
   const [pipelineStateFilter, setPipelineStateFilter] = useState<string>("all");
@@ -153,6 +157,8 @@ export function App() {
         setSmartBrain(null);
         setCalendarEvents([]);
         setSettings(null);
+        setInitialLoaded(false);
+        setOnboardingDismissed(false);
       }
     });
     return () => {
@@ -203,6 +209,7 @@ export function App() {
     setSettings(cfg);
     setProducts(prods);
     setSmartBrain(brain);
+    setInitialLoaded(true);
     if (list.length > 0 && focusIndex >= list.length) {
       setFocusIndex(list.length - 1);
     }
@@ -299,12 +306,16 @@ export function App() {
     setScouting(true);
     setActiveView("inbox");
     try {
-      const activePresets = HERBALIFE_TOPIC_PRESETS.filter((p) => selectedTopics.includes(p.label));
+      const activePresets = DISCOVERY_TOPIC_PRESETS.filter((p) => selectedTopics.includes(p.label));
+      const activeProductKws = products
+        .filter((p) => p.active)
+        .flatMap((p) => (p.keywords && p.keywords.length > 0 ? p.keywords.slice(0, 3) : [p.name]));
       const userKws = opts?.overrideKeywords
         ? opts.overrideKeywords
         : Array.from(
           new Set([
             ...(customTopic.trim() ? [customTopic.trim()] : []),
+            ...activeProductKws,
             ...activePresets.flatMap((p) => p.keywords),
             ...(activePresets.length === 0 && !customTopic.trim() ? settings?.target_keywords || [] : []),
           ])
@@ -321,7 +332,7 @@ export function App() {
 
       const enabled = settings?.enabled_platforms?.length
         ? settings.enabled_platforms
-        : ["reddit", "instagram", "x", "threads", "facebook"];
+        : ["reddit", "instagram", "x", "threads", "facebook", "quora"];
       const activeStates = settings?.target_states?.length
         ? settings.target_states
         : SOUTH_STATES.map((s) => s.id);
@@ -367,7 +378,7 @@ export function App() {
       const res = await api.loadSampleLeads();
       setFocusIndex(0);
       await refreshAll();
-      showToast(`Added ${res.run.inserted_new} South India Herbalife demo leads!`);
+      showToast(`Added ${res.run.inserted_new} South India demo leads!`);
     } finally {
       setScouting(false);
     }
@@ -435,6 +446,35 @@ export function App() {
 
   if (!firebaseUser) {
     return <AuthGate />;
+  }
+
+  const needsOnboarding =
+    initialLoaded &&
+    !onboardingDismissed &&
+    (products.length < 3 || !localStorage.getItem(`stridedesk_onboarded_${firebaseUser.uid}`));
+
+  if (needsOnboarding) {
+    return (
+      <OnboardingWizard
+        userUid={firebaseUser.uid}
+        userName={firebaseUser.displayName || firebaseUser.email}
+        products={products}
+        currencySymbol={settings?.currency_symbol || "₹"}
+        onProductsChanged={setProducts}
+        onSkipToApp={() => {
+          setOnboardingDismissed(true);
+          refreshAll();
+        }}
+        onCompleteAndSearch={async ({ platforms: chosenPlats, keywords: chosenKws }) => {
+          setOnboardingDismissed(true);
+          if (settings && chosenPlats.length > 0) {
+            const saved = await api.saveSettings({ ...settings, enabled_platforms: chosenPlats });
+            setSettings(saved);
+          }
+          await handleRunLiveScrape({ overrideKeywords: chosenKws });
+        }}
+      />
+    );
   }
 
   const toggleTopic = (label: string) => {
@@ -645,11 +685,11 @@ export function App() {
               <div className="welcome-card">
                 <h2>Who should we find in South India today?</h2>
                 <p>
-                  Select the Herbalife goals below, press <strong>Find 10 People Looking to Buy</strong>, and StrideDesk hunts fresh leads strictly inside Tamil Nadu, Karnataka, Kerala &amp; Andhra Pradesh!
+                  Select your goals or your added products below, press <strong>Find 10 People Looking to Buy</strong>, and StrideDesk hunts fresh leads strictly inside Tamil Nadu, Karnataka, Kerala &amp; Andhra Pradesh!
                 </p>
 
                 <div className="topic-grid">
-                  {HERBALIFE_TOPIC_PRESETS.map((tp) => {
+                  {DISCOVERY_TOPIC_PRESETS.map((tp) => {
                     const active = selectedTopics.includes(tp.label);
                     return (
                       <button
@@ -674,7 +714,7 @@ export function App() {
                     textAlign: "center",
                     fontSize: 14,
                   }}
-                  placeholder="Or type any Herbalife goal or city (e.g. skin booster, koimbatore, cholesterol)"
+                  placeholder="Or type any product goal or city (e.g. hair fall, coimbatore, skincare)"
                   value={customTopic}
                   onChange={(e) => setCustomTopic(e.target.value)}
                   onKeyDown={(e) => {
@@ -721,7 +761,7 @@ export function App() {
                     onClick={handleLoadSamples}
                     disabled={scouting}
                   >
-                    <Sparkles size={13} /> Try 5 South India Herbalife demos
+                    <Sparkles size={13} /> Try 5 South India demo leads
                   </button>
                   <button
                     type="button"
@@ -948,7 +988,7 @@ export function App() {
             <div className="desk-header">
               <div>
                 <h1>My Shop &amp; Setup</h1>
-                <p>Manage Herbalife products, South India regions, freshness rules, and backups.</p>
+                <p>Manage products, South India regions, freshness rules, and backups.</p>
               </div>
             </div>
             <SettingsHub

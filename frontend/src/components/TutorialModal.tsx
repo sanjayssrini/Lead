@@ -78,7 +78,7 @@ export const TutorialModal: React.FC<TutorialModalProps> = ({
                 Tap to try turning apps on &amp; off:
               </div>
               <div style={{ display: "flex", flexWrap: "wrap", gap: 8, justifyContent: "center" }}>
-                {["Reddit", "Instagram", "X", "Threads", "Facebook"].map((app) => {
+                {["Reddit", "Instagram", "X", "Threads", "Facebook", "Quora"].map((app) => {
                   const on = practiceApps.includes(app);
                   return (
                     <button
@@ -128,10 +128,10 @@ export const TutorialModal: React.FC<TutorialModalProps> = ({
             >
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                 <strong>Divya N. · Chennai (Reddit)</strong>
-                <span className="product-chip">Formula 1 + Herbal Aloe</span>
+                <span className="product-chip">Matched Product</span>
               </div>
               <div className="post-quote" style={{ background: "#fff", fontSize: 13 }}>
-                &ldquo;Anna Nagar, Chennai — looking for bloat-free weight loss nutrition after delivery?&rdquo;
+                &ldquo;Anna Nagar, Chennai — looking for trusted local recommendations right now. Any suggestions?&rdquo;
               </div>
 
               <button

@@ -1,4 +1,4 @@
-"""Tests for South India geo-fencing, Herbalife catalog, UTC/IST timestamps, Smart Brain, and Objection Buster."""
+"""Tests for South India geo-fencing, brand-agnostic catalog, UTC/IST timestamps, Smart Brain, and Objection Buster."""
 
 from __future__ import annotations
 
@@ -40,28 +40,19 @@ def test_south_india_geo_detection_and_outside_exclusion():
     assert outside["is_excluded_outside"] is True
 
 
-def test_herbalife_catalog_and_non_whey_query_matching(client):
+def test_starter_catalog_and_non_whey_query_matching(client):
+    # New users start with 0 products so first-login onboarding prompts them to add 3+ items
     prods = client.get("/api/products").json()
-    names = " | ".join(p["name"] for p in prods)
-    for expected in (
-        "Formula 1",
-        "Afresh",
-        "Personalized Protein",
-        "Herbal Aloe",
-        "Skin Booster",
-        "Active Fiber",
-        "Cell-U-Loss",
-        "Herbalifeline",
-        "Beta Heart",
-        "Joint Support",
-        "Herbalife24",
-        "Dinoshake",
-    ):
-        assert expected in names
+    assert prods == []
 
-    res = client.post("/api/products/load-herbalife")
+    res = client.post("/api/products/load-starter")
     assert res.status_code == 200
-    assert len(res.json()["products"]) >= 15
+    loaded = res.json()["products"]
+    assert len(loaded) >= 10
+    names = " | ".join(p["name"] for p in loaded)
+    assert "Herbalife" not in names
+    assert "Daily Meal & Nutrition Shake" in names
+    assert "Marine Collagen Skin & Hair Booster" in names
 
     # Verify custom non-whey queries stay scoped to what user picked (no whey fallback injection)
     cleaned = _clean_keyword_terms(["skin booster", "collagen"])
@@ -170,10 +161,11 @@ def test_smart_brain_followup_objection_and_day21_refill(client):
 
     safety_obj = client.post(
         f"/api/customers/{cid}/objection-reply",
-        json={"reply_text": "Is Herbalife safe? Any side effects?", "tone": "friendly"},
+        json={"reply_text": "Is this safe? Any side effects?", "tone": "friendly"},
     )
     assert safety_obj.status_code == 200
     assert "Safety" in safety_obj.json()["detected_objection"]
+    assert "Herbalife" not in safety_obj.json()["suggested_reply"]
 
     fu = client.post(f"/api/customers/{cid}/record-followup").json()
     assert fu["followup_stage"] == 2
