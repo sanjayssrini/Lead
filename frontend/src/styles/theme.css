@@ -63,6 +63,16 @@ select {
   color: inherit;
 }
 
+.btn,
+.pill-btn,
+.mobile-nav-btn,
+.status-pill,
+.tone-chip {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+}
+
 /* Single Clean Page Shell (Top Navigation, Full Breathing Room) */
 .concierge-shell {
   min-height: 100vh;

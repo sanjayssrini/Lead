@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   Check,
   Clock,
@@ -146,6 +146,8 @@ export function App() {
 
   const [scouting, setScouting] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  const pendingSettingsRef = useRef<SettingsConfig | null>(null);
+  const settingsTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     const timer = setTimeout(() => setAuthReady(true), 4000);
@@ -213,6 +215,9 @@ export function App() {
     setSettings(cfg);
     setProducts(prods);
     setSmartBrain(brain);
+    if (prods.length >= 3) {
+      localStorage.setItem(`stridedesk_onboarded_${firebaseUser.uid}`, "1");
+    }
     setInitialLoaded(true);
     if (list.length > 0 && focusIndex >= list.length) {
       setFocusIndex(list.length - 1);
@@ -270,9 +275,32 @@ export function App() {
     syncCustomerLocally(updated);
   };
 
-  const toggleApp = async (appId: string) => {
-    if (!settings) return;
-    const currApps = settings.enabled_platforms || [];
+  const applyOptimisticSettings = useCallback(
+    (patch: Partial<SettingsConfig>) => {
+      setSettings((prev) => {
+        const base = pendingSettingsRef.current || prev;
+        if (!base) return prev;
+        const next: SettingsConfig = { ...base, ...patch };
+        pendingSettingsRef.current = next;
+        if (settingsTimerRef.current) clearTimeout(settingsTimerRef.current);
+        settingsTimerRef.current = setTimeout(() => {
+          const toSave = pendingSettingsRef.current;
+          pendingSettingsRef.current = null;
+          if (!toSave) return;
+          api.saveSettings(toSave).catch((err) => {
+            showToast(`Could not save filter: ${err instanceof Error ? err.message : "network error"}`);
+          });
+        }, 350);
+        return next;
+      });
+    },
+    [showToast]
+  );
+
+  const toggleApp = (appId: string) => {
+    const base = pendingSettingsRef.current || settings;
+    if (!base) return;
+    const currApps = base.enabled_platforms || [];
     const next = currApps.includes(appId)
       ? currApps.filter((a) => a !== appId)
       : [...currApps, appId];
@@ -280,14 +308,14 @@ export function App() {
       showToast("Keep at least 1 app selected!");
       return;
     }
-    const saved = await api.saveSettings({ ...settings, enabled_platforms: next });
-    setSettings(saved);
+    applyOptimisticSettings({ enabled_platforms: next });
   };
 
-  const toggleTargetState = async (stateName: string) => {
-    if (!settings) return;
-    const curr = settings.target_states?.length
-      ? settings.target_states
+  const toggleTargetState = (stateName: string) => {
+    const base = pendingSettingsRef.current || settings;
+    if (!base) return;
+    const curr = base.target_states?.length
+      ? base.target_states
       : SOUTH_STATES.map((s) => s.id);
     const next = curr.includes(stateName)
       ? curr.filter((s) => s !== stateName)
@@ -296,14 +324,12 @@ export function App() {
       showToast("Keep at least 1 South India state selected!");
       return;
     }
-    const saved = await api.saveSettings({ ...settings, target_states: next });
-    setSettings(saved);
+    applyOptimisticSettings({ target_states: next });
   };
 
-  const handleChangeFreshness = async (days: number) => {
-    if (!settings) return;
-    const saved = await api.saveSettings({ ...settings, max_post_age_days: days });
-    setSettings(saved);
+  const handleChangeFreshness = (days: number) => {
+    if (!settings && !pendingSettingsRef.current) return;
+    applyOptimisticSettings({ max_post_age_days: days });
   };
 
   const handleRunLiveScrape = async (opts?: { overrideSubs?: string[]; overrideKeywords?: string[] }) => {
@@ -452,10 +478,16 @@ export function App() {
     return <AuthGate />;
   }
 
-  const hasOnboardedFlag = Boolean(localStorage.getItem(`stridedesk_onboarded_${firebaseUser.uid}`));
+  // Wait for MongoDB/DB load before deciding onboarding vs dashboard (prevents both flash & false re-onboarding)
+  if (!initialLoaded) {
+    return (
+      <div style={{ minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center", color: "var(--ink-secondary)", fontWeight: 600 }}>
+        Loading your workspace...
+      </div>
+    );
+  }
 
-  // Never flash the main dashboard before onboarding for new / first-time users
-  if (!onboardingDismissed && (!hasOnboardedFlag || (initialLoaded && products.length < 3))) {
+  if (!onboardingDismissed && products.length < 3) {
     return (
       <OnboardingWizard
         userUid={firebaseUser.uid}
@@ -469,14 +501,6 @@ export function App() {
           setSpotlightTourOpen(true);
         }}
       />
-    );
-  }
-
-  if (!initialLoaded) {
-    return (
-      <div style={{ minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center", color: "var(--ink-secondary)", fontWeight: 600 }}>
-        Loading your workspace...
-      </div>
     );
   }
 
@@ -497,7 +521,7 @@ export function App() {
 
   const counts = dashboard?.counts_by_status || {};
   const curr = settings?.currency_symbol || "₹";
-  const enabledApps = settings?.enabled_platforms || ["reddit", "instagram", "x", "threads", "facebook"];
+  const enabledApps = settings?.enabled_platforms || ["reddit", "instagram", "x", "threads", "facebook", "quora"];
   const activeStates = settings?.target_states?.length
     ? settings.target_states
     : SOUTH_STATES.map((s) => s.id);
