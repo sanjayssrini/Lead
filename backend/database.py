@@ -1,8 +1,9 @@
-"""Database configuration: Firebase Cloud Firestore (per signed-in user) + local SQLite fallback."""
+"""Database configuration: Firebase Authentication + MongoDB Atlas (with local SQLite fallback)."""
 
 from __future__ import annotations
 
 import os
+import re
 import threading
 from pathlib import Path
 from typing import Generator
@@ -13,9 +14,9 @@ from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 from backend.firebase_store import (
     get_firebase_project_id,
-    open_firestore_session,
     verify_bearer_token,
 )
+from backend.mongo_store import is_mongo_configured, open_mongo_session
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 DEFAULT_DB_PATH = BASE_DIR / "data" / "stridedesk.db"
@@ -40,16 +41,16 @@ def get_db_path() -> Path:
 
 
 def get_database_backend(authenticated_firebase: bool = False) -> str:
-    """Return active database backend ('firestore' or 'sqlite')."""
-    if authenticated_firebase or is_vercel_runtime():
-        return "firestore"
+    """Return active database backend ('mongodb' or 'sqlite')."""
+    if is_mongo_configured() or (authenticated_firebase and is_vercel_runtime()):
+        return "mongodb"
     return "sqlite"
 
 
 def get_storage_mode(authenticated_firebase: bool = False) -> str:
-    """Return 'firebase' when synced with Cloud Firestore, else 'local'."""
-    if authenticated_firebase or is_vercel_runtime():
-        return "firebase"
+    """Return 'mongodb' when synced with MongoDB Atlas, else 'local'."""
+    if is_mongo_configured() or (authenticated_firebase and is_vercel_runtime()):
+        return "mongodb"
     return "local"
 
 
@@ -119,13 +120,37 @@ def get_db(request: Request) -> Generator[Session, None, None]:
     fb_user = verify_bearer_token(auth_header)
 
     if fb_user is not None:
-        db, mem_engine, flush_to_firestore = open_firestore_session(fb_user)
+        if is_mongo_configured():
+            db, mem_engine, flush_to_mongo = open_mongo_session(fb_user)
+            try:
+                yield db
+                flush_to_mongo()
+            finally:
+                db.close()
+                mem_engine.dispose()
+            return
+
+        if is_vercel_runtime():
+            raise HTTPException(
+                status_code=503,
+                detail="MONGODB_URI is not configured on the server. Add your MongoDB Atlas URI to environment variables.",
+            )
+
+        # Local per-user SQLite workspace when Firebase Auth is used without MONGODB_URI
+        safe_uid = re.sub(r"[^A-Za-z0-9_-]", "_", fb_user.uid)[:64] or "user"
+        user_db_path = BASE_DIR / "data" / "users" / f"{safe_uid}.db"
+        user_engine = make_engine(user_db_path)
+        init_db(user_engine)
+        from backend.seed import ensure_defaults
+
+        UserSession = sessionmaker(bind=user_engine, autoflush=False, autocommit=False, expire_on_commit=False)
+        db = UserSession()
         try:
+            ensure_defaults(db)
             yield db
-            flush_to_firestore()
         finally:
             db.close()
-            mem_engine.dispose()
+            user_engine.dispose()
         return
 
     if is_vercel_runtime():

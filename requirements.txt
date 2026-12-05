@@ -8,4 +8,6 @@ ddgs>=9.0.0
 scrapling>=0.5.0
 google-auth>=2.29.0
 requests>=2.31.0
+pymongo>=4.8.0
+dnspython>=2.7.0
 pytest>=8.0.0
