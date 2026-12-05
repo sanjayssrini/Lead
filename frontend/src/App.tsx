@@ -29,6 +29,7 @@ import { ScheduleModal } from "./components/ScheduleModal";
 import { SearchProgressCard } from "./components/SearchProgressCard";
 import { SettingsHub } from "./components/SettingsHub";
 import { SmartBrainView } from "./components/SmartBrainView";
+import { SpotlightTour } from "./components/SpotlightTour";
 import { TopNav, type NavView } from "./components/TopNav";
 import { TutorialModal } from "./components/TutorialModal";
 import { signOutUser, subscribeToAuth, type FirebaseClientUser } from "./firebase";
@@ -126,6 +127,7 @@ export function App() {
   const [customTopic, setCustomTopic] = useState("");
   const [initialLoaded, setInitialLoaded] = useState(false);
   const [onboardingDismissed, setOnboardingDismissed] = useState(false);
+  const [spotlightTourOpen, setSpotlightTourOpen] = useState(false);
 
   const [pipelineStatusFilter, setPipelineStatusFilter] = useState<string>("all");
   const [pipelineStateFilter, setPipelineStateFilter] = useState<string>("all");
@@ -159,6 +161,7 @@ export function App() {
         setSettings(null);
         setInitialLoaded(false);
         setOnboardingDismissed(false);
+        setSpotlightTourOpen(false);
       }
     });
     return () => {
@@ -448,12 +451,10 @@ export function App() {
     return <AuthGate />;
   }
 
-  const needsOnboarding =
-    initialLoaded &&
-    !onboardingDismissed &&
-    (products.length < 3 || !localStorage.getItem(`stridedesk_onboarded_${firebaseUser.uid}`));
+  const hasOnboardedFlag = Boolean(localStorage.getItem(`stridedesk_onboarded_${firebaseUser.uid}`));
 
-  if (needsOnboarding) {
+  // Never flash the main dashboard before onboarding for new / first-time users
+  if (!onboardingDismissed && (!hasOnboardedFlag || (initialLoaded && products.length < 3))) {
     return (
       <OnboardingWizard
         userUid={firebaseUser.uid}
@@ -461,19 +462,20 @@ export function App() {
         products={products}
         currencySymbol={settings?.currency_symbol || "₹"}
         onProductsChanged={setProducts}
-        onSkipToApp={() => {
+        onStartSpotlightTour={() => {
           setOnboardingDismissed(true);
-          refreshAll();
-        }}
-        onCompleteAndSearch={async ({ platforms: chosenPlats, keywords: chosenKws }) => {
-          setOnboardingDismissed(true);
-          if (settings && chosenPlats.length > 0) {
-            const saved = await api.saveSettings({ ...settings, enabled_platforms: chosenPlats });
-            setSettings(saved);
-          }
-          await handleRunLiveScrape({ overrideKeywords: chosenKws });
+          setActiveView("inbox");
+          setSpotlightTourOpen(true);
         }}
       />
+    );
+  }
+
+  if (!initialLoaded) {
+    return (
+      <div style={{ minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center", color: "var(--ink-secondary)", fontWeight: 600 }}>
+        Loading your workspace...
+      </div>
     );
   }
 
@@ -518,7 +520,10 @@ export function App() {
           setQuickProductOpen(true);
         }}
         onOpenAssistant={() => setAssistantOpen(true)}
-        onOpenTutorial={() => setTutorialOpen(true)}
+        onOpenTutorial={() => {
+          setActiveView("inbox");
+          setSpotlightTourOpen(true);
+        }}
         onSignOut={() => signOutUser()}
       />
 
@@ -590,7 +595,7 @@ export function App() {
 
             {/* Target States, Apps, Freshness & View Mode */}
             <div className="summary-strip" style={{ flexDirection: "column", alignItems: "stretch", gap: 10 }}>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
+              <div data-tour="geo-bar" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
                 <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
                   <span style={{ fontSize: 12, fontWeight: 700, color: "var(--ink-secondary)", display: "inline-flex", alignItems: "center", gap: 4 }}>
                     <MapPin size={13} color="var(--accent)" /> States:
@@ -637,7 +642,7 @@ export function App() {
                 </div>
               </div>
 
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
+              <div data-tour="apps-bar" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
                 <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
                   <span style={{ fontSize: 12, fontWeight: 700, color: "var(--ink-secondary)" }}>Apps:</span>
                   {APPS_LIST.map((appItem) => {
@@ -688,45 +693,48 @@ export function App() {
                   Select your goals or your added products below, press <strong>Find 10 People Looking to Buy</strong>, and StrideDesk hunts fresh leads strictly inside Tamil Nadu, Karnataka, Kerala &amp; Andhra Pradesh!
                 </p>
 
-                <div className="topic-grid">
-                  {DISCOVERY_TOPIC_PRESETS.map((tp) => {
-                    const active = selectedTopics.includes(tp.label);
-                    return (
-                      <button
-                        key={tp.label}
-                        type="button"
-                        className={`pill-btn ${active ? "active" : ""}`}
-                        onClick={() => toggleTopic(tp.label)}
-                      >
-                        {tp.label}
-                      </button>
-                    );
-                  })}
-                </div>
+                <div data-tour="topic-area" style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 12, width: "100%" }}>
+                  <div className="topic-grid">
+                    {DISCOVERY_TOPIC_PRESETS.map((tp) => {
+                      const active = selectedTopics.includes(tp.label);
+                      return (
+                        <button
+                          key={tp.label}
+                          type="button"
+                          className={`pill-btn ${active ? "active" : ""}`}
+                          onClick={() => toggleTopic(tp.label)}
+                        >
+                          {tp.label}
+                        </button>
+                      );
+                    })}
+                  </div>
 
-                <input
-                  style={{
-                    width: "100%",
-                    maxWidth: 460,
-                    padding: "10px 15px",
-                    borderRadius: 999,
-                    border: "1px solid var(--border-strong)",
-                    textAlign: "center",
-                    fontSize: 14,
-                  }}
-                  placeholder="Or type any product goal or city (e.g. hair fall, coimbatore, skincare)"
-                  value={customTopic}
-                  onChange={(e) => setCustomTopic(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" && !scouting) {
-                      e.preventDefault();
-                      handleRunLiveScrape();
-                    }
-                  }}
-                />
+                  <input
+                    style={{
+                      width: "100%",
+                      maxWidth: 460,
+                      padding: "10px 15px",
+                      borderRadius: 999,
+                      border: "1px solid var(--border-strong)",
+                      textAlign: "center",
+                      fontSize: 14,
+                    }}
+                    placeholder="Or type any product goal or city (e.g. hair fall, coimbatore, skincare)"
+                    value={customTopic}
+                    onChange={(e) => setCustomTopic(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" && !scouting) {
+                        e.preventDefault();
+                        handleRunLiveScrape();
+                      }
+                    }}
+                  />
+                </div>
 
                 <div style={{ display: "flex", gap: 10, flexWrap: "wrap", justifyContent: "center", marginTop: 6 }}>
                   <button
+                    data-tour="find-btn"
                     type="button"
                     className="btn btn-primary btn-lg"
                     onClick={() => handleRunLiveScrape()}
@@ -738,10 +746,10 @@ export function App() {
                   <button
                     type="button"
                     className="btn btn-lg"
-                    onClick={() => setTutorialOpen(true)}
+                    onClick={() => setSpotlightTourOpen(true)}
                   >
                     <HelpCircle size={16} />
-                    30-Second Tutorial
+                    Spotlight Guide
                   </button>
                 </div>
 
@@ -1082,6 +1090,13 @@ export function App() {
             setActiveView("inbox");
             handleRunLiveScrape();
           }}
+        />
+      )}
+
+      {spotlightTourOpen && activeView === "inbox" && (
+        <SpotlightTour
+          onClose={() => setSpotlightTourOpen(false)}
+          onLaunchSearch={() => handleRunLiveScrape()}
         />
       )}
 

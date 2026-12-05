@@ -3,13 +3,10 @@ import { AnimatePresence, motion } from "motion/react";
 import {
   ArrowLeft,
   ArrowRight,
-  CalendarCheck,
   Check,
   CheckCircle2,
   MapPin,
-  MessageSquareShare,
   PackagePlus,
-  Play,
   Plus,
   Radar,
   Sparkles,
@@ -24,8 +21,7 @@ interface OnboardingWizardProps {
   products: Product[];
   currencySymbol: string;
   onProductsChanged: (next: Product[]) => void;
-  onCompleteAndSearch: (opts: { platforms: string[]; keywords: string[] }) => void;
-  onSkipToApp: () => void;
+  onStartSpotlightTour: () => void;
 }
 
 const BRAND_LETTERS = "StrideDesk".split("");
@@ -294,14 +290,12 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
   products,
   currencySymbol,
   onProductsChanged,
-  onCompleteAndSearch,
-  onSkipToApp,
+  onStartSpotlightTour,
 }) => {
-  const [stage, setStage] = useState<"intro" | "features" | "products" | "tutorial">(
-    products.length >= 3 ? "tutorial" : "intro"
+  const [stage, setStage] = useState<"intro" | "features" | "products">(
+    products.length >= 3 ? "products" : "intro"
   );
   const [featureIdx, setFeatureIdx] = useState(0);
-  const [tutStep, setTutStep] = useState<0 | 1 | 2>(0);
 
   // Quick-add form state
   const [activeTemplate, setActiveTemplate] = useState<string | null>(null);
@@ -313,22 +307,6 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
   const [showMoreFields, setShowMoreFields] = useState(false);
   const [saving, setSaving] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-
-  // Interactive tutorial state
-  const [selectedProductIds, setSelectedProductIds] = useState<number[]>(() =>
-    products.slice(0, 3).map((p) => p.id)
-  );
-  const [selectedPlatforms, setSelectedPlatforms] = useState<string[]>([
-    "reddit",
-    "instagram",
-    "x",
-    "threads",
-    "facebook",
-    "quora",
-  ]);
-  const [demoWarmupCopied, setDemoWarmupCopied] = useState(false);
-  const [demoDmSent, setDemoDmSent] = useState(false);
-  const [demoBooked, setDemoBooked] = useState(false);
 
   // Auto-dock "StrideDesk" + tagline from center to top after letter-by-letter reveal
   useEffect(() => {
@@ -405,7 +383,6 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
       });
       const next = [...products, created];
       onProductsChanged(next);
-      setSelectedProductIds((prev) => [...prev, created.id]);
       setActiveTemplate(null);
       setName("");
       setCategory("General");
@@ -423,23 +400,8 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
     await api.deleteProduct(id);
     const next = products.filter((p) => p.id !== id);
     onProductsChanged(next);
-    setSelectedProductIds((prev) => prev.filter((x) => x !== id));
   };
 
-  const finishOnboardingAndSearch = () => {
-    localStorage.setItem(`stridedesk_onboarded_${userUid}`, "1");
-    localStorage.setItem("stridedesk_tutorial_v1", "1");
-    const chosenProds = products.filter((p) => selectedProductIds.includes(p.id));
-    const kwPool = (chosenProds.length > 0 ? chosenProds : products)
-      .flatMap((p) => (p.keywords && p.keywords.length > 0 ? p.keywords : [p.name]))
-      .slice(0, 10);
-    onCompleteAndSearch({
-      platforms: selectedPlatforms,
-      keywords: kwPool,
-    });
-  };
-
-  const firstProduct = products[0];
   const needed = Math.max(0, 3 - products.length);
   const currentCard = FEATURE_CARDS[featureIdx];
 
@@ -850,227 +812,14 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
               className="btn btn-primary btn-lg"
               disabled={needed > 0}
               onClick={() => {
-                setSelectedProductIds(products.map((p) => p.id));
-                setStage("tutorial");
-                setTutStep(0);
+                localStorage.setItem(`stridedesk_onboarded_${userUid}`, "1");
+                localStorage.setItem("stridedesk_tutorial_v1", "1");
+                onStartSpotlightTour();
               }}
             >
-              <PackagePlus size={16} /> Next: Search Guide <ArrowRight size={15} />
+              <PackagePlus size={16} /> Next: Interactive Search Guide <ArrowRight size={15} />
             </button>
           </div>
-        </motion.div>
-      )}
-
-      {/* Phase 4: Interactive Search Tour */}
-      {stage === "tutorial" && (
-        <motion.div
-          initial={{ opacity: 0, y: 14 }}
-          animate={{ opacity: 1, y: 0 }}
-          className="onboard-card"
-        >
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
-            <span style={{ fontSize: 12, fontWeight: 700, color: "var(--accent)", background: "var(--accent-soft)", padding: "4px 11px", borderRadius: 999 }}>
-              Interactive Search Tour · Step {tutStep + 1} of 3
-            </span>
-            <button type="button" className="btn btn-sm" onClick={() => setStage("products")}>
-              Edit Products ({products.length})
-            </button>
-          </div>
-
-          <AnimatePresence mode="wait">
-            {tutStep === 0 && (
-              <motion.div
-                key="tut-0"
-                initial={{ opacity: 0, x: 18 }}
-                animate={{ opacity: 1, x: 0 }}
-                exit={{ opacity: 0, x: -18 }}
-                style={{ display: "flex", flexDirection: "column", gap: 14 }}
-              >
-                <h2 style={{ fontFamily: "var(--font-serif)", fontSize: 22, margin: 0 }}>
-                  1. Pick which of your products to hunt today
-                </h2>
-                <p style={{ margin: 0, fontSize: 13.5, color: "var(--ink-secondary)" }}>
-                  Tap products below to toggle them—StrideDesk turns their keywords into live South India search queries.
-                </p>
-
-                <div className="onboard-form-box">
-                  <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-                    {products.map((p) => {
-                      const active = selectedProductIds.includes(p.id);
-                      return (
-                        <button
-                          key={p.id}
-                          type="button"
-                          className={`pill-btn ${active ? "active" : ""}`}
-                          style={{ display: "inline-flex", alignItems: "center", gap: 5 }}
-                          onClick={() =>
-                            setSelectedProductIds((prev) =>
-                              prev.includes(p.id)
-                                ? prev.length > 1 ? prev.filter((x) => x !== p.id) : prev
-                                : [...prev, p.id]
-                            )
-                          }
-                        >
-                          {active && <Check size={12} />} {p.name}
-                        </button>
-                      );
-                    })}
-                  </div>
-                  <div style={{ fontSize: 12.5, color: "var(--status-success)", fontWeight: 600 }}>
-                    Active Search Keywords:{" "}
-                    {products
-                      .filter((p) => selectedProductIds.includes(p.id))
-                      .flatMap((p) => p.keywords || [p.name])
-                      .slice(0, 7)
-                      .join(" · ")}
-                  </div>
-                </div>
-
-                <div style={{ display: "flex", justifyContent: "flex-end" }}>
-                  <button type="button" className="btn btn-primary" onClick={() => setTutStep(1)}>
-                    Next: Choose Apps <ArrowRight size={14} />
-                  </button>
-                </div>
-              </motion.div>
-            )}
-
-            {tutStep === 1 && (
-              <motion.div
-                key="tut-1"
-                initial={{ opacity: 0, x: 18 }}
-                animate={{ opacity: 1, x: 0 }}
-                exit={{ opacity: 0, x: -18 }}
-                style={{ display: "flex", flexDirection: "column", gap: 14 }}
-              >
-                <h2 style={{ fontFamily: "var(--font-serif)", fontSize: 22, margin: 0 }}>
-                  2. Choose apps &amp; South India focus
-                </h2>
-                <p style={{ margin: 0, fontSize: 13.5, color: "var(--ink-secondary)" }}>
-                  Toggle which platforms to scan. All results stay locked to Tamil Nadu, Karnataka, Kerala &amp; Andhra Pradesh.
-                </p>
-
-                <div className="onboard-form-box">
-                  <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-                    {TUTORIAL_PLATFORMS.map((pl) => {
-                      const on = selectedPlatforms.includes(pl.id);
-                      return (
-                        <button
-                          key={pl.id}
-                          type="button"
-                          className={`pill-btn ${on ? "active" : ""}`}
-                          style={{ display: "inline-flex", alignItems: "center", gap: 5 }}
-                          onClick={() =>
-                            setSelectedPlatforms((prev) =>
-                              prev.includes(pl.id)
-                                ? prev.length > 1 ? prev.filter((x) => x !== pl.id) : prev
-                                : [...prev, pl.id]
-                            )
-                          }
-                        >
-                          {on && <Check size={12} />} {pl.label}
-                        </button>
-                      );
-                    })}
-                  </div>
-                  <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12.5, color: "var(--ink-secondary)" }}>
-                    <MapPin size={14} color="var(--accent)" />
-                    Geo-Fence Locked: <strong>Tamil Nadu · Karnataka · Kerala · Andhra Pradesh</strong>
-                  </div>
-                </div>
-
-                <div style={{ display: "flex", justifyContent: "space-between" }}>
-                  <button type="button" className="btn btn-sm" onClick={() => setTutStep(0)}>
-                    Back
-                  </button>
-                  <button type="button" className="btn btn-primary" onClick={() => setTutStep(2)}>
-                    Next: Try 1-Tap Outreach <ArrowRight size={14} />
-                  </button>
-                </div>
-              </motion.div>
-            )}
-
-            {tutStep === 2 && (
-              <motion.div
-                key="tut-2"
-                initial={{ opacity: 0, x: 18 }}
-                animate={{ opacity: 1, x: 0 }}
-                exit={{ opacity: 0, x: -18 }}
-                style={{ display: "flex", flexDirection: "column", gap: 14 }}
-              >
-                <h2 style={{ fontFamily: "var(--font-serif)", fontSize: 22, margin: 0 }}>
-                  3. Practice reaching out &amp; start hunting!
-                </h2>
-                <p style={{ margin: 0, fontSize: 13.5, color: "var(--ink-secondary)" }}>
-                  Try tapping the buttons on this sample lead matched to your catalog, then launch your first real search.
-                </p>
-
-                <div className="onboard-form-box">
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
-                    <strong>Ananya R. · Bengaluru (Quora / Reddit)</strong>
-                    <span className="product-chip">Best match: {firstProduct?.name || "Your Top Product"}</span>
-                  </div>
-                  <div className="post-quote" style={{ background: "#fff", fontSize: 13 }}>
-                    &ldquo;Indiranagar, Bengaluru — looking for genuine local recommendations for {(firstProduct?.keywords?.[0] || firstProduct?.name || "this").toLowerCase()}. Anything that actually worked?&rdquo;
-                  </div>
-
-                  <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-                    <button
-                      type="button"
-                      className={`btn btn-sm ${demoWarmupCopied ? "btn-soft" : ""}`}
-                      onClick={() => setDemoWarmupCopied(true)}
-                    >
-                      {demoWarmupCopied ? <CheckCircle2 size={14} /> : <Sparkles size={14} />}
-                      {demoWarmupCopied ? "Warmup Copied!" : "1. Copy Warmup"}
-                    </button>
-
-                    <button
-                      type="button"
-                      className={`btn btn-sm ${demoDmSent ? "btn-soft" : "btn-primary"}`}
-                      onClick={() => setDemoDmSent(true)}
-                    >
-                      {demoDmSent ? <CheckCircle2 size={14} /> : <MessageSquareShare size={14} />}
-                      {demoDmSent ? "DM Copied & Chat Opened!" : "2. Copy & Send DM"}
-                    </button>
-
-                    <button
-                      type="button"
-                      className={`status-pill ${demoBooked ? "active-call_scheduled" : ""}`}
-                      onClick={() => setDemoBooked(true)}
-                    >
-                      <CalendarCheck size={14} /> {demoBooked ? "Call Booked!" : "3. Book Call"}
-                    </button>
-                  </div>
-                </div>
-
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
-                  <button type="button" className="btn btn-sm" onClick={() => setTutStep(1)}>
-                    Back
-                  </button>
-                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                    <button
-                      type="button"
-                      className="btn"
-                      onClick={() => {
-                        localStorage.setItem(`stridedesk_onboarded_${userUid}`, "1");
-                        localStorage.setItem("stridedesk_tutorial_v1", "1");
-                        onSkipToApp();
-                      }}
-                    >
-                      Go to Dashboard
-                    </button>
-                    <motion.button
-                      whileTap={{ scale: 0.97 }}
-                      type="button"
-                      className="btn btn-primary btn-lg"
-                      onClick={finishOnboardingAndSearch}
-                    >
-                      <Play size={15} /> Find My First 10 Real Buyers!
-                    </motion.button>
-                  </div>
-                </div>
-              </motion.div>
-            )}
-          </AnimatePresence>
         </motion.div>
       )}
     </div>
