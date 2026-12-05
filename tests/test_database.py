@@ -38,8 +38,8 @@ def test_get_db_path_and_storage_mode(monkeypatch, tmp_path: Path):
     monkeypatch.setenv("VERCEL", "1")
     assert is_vercel_runtime()
     assert get_db_path() == Path("/tmp/stridedesk.db")
-    assert get_storage_mode(authenticated_firebase=True) == "firebase"
-    assert get_database_backend(authenticated_firebase=True) == "firestore"
+    assert get_storage_mode(authenticated_firebase=True) == "mongodb"
+    assert get_database_backend(authenticated_firebase=True) == "mongodb"
 
     custom = tmp_path / "custom.db"
     monkeypatch.setenv("STRIDEDESK_DB_PATH", str(custom))
@@ -104,16 +104,16 @@ def test_firestore_session_hydrate_and_flush_diff():
     ):
         db, mem_engine, flush_fn = open_firestore_session(user)
         try:
-            # New account should auto-seed default products + app_config cleanly
+            # New account starts with 0 products (for 3-product onboarding) + app_config seeded
             from backend.models import Product
 
             prods = db.query(Product).all()
-            assert len(prods) >= 5
+            assert len(prods) == 0
             flush_fn()
             assert len(committed_diffs) == 1
             _, before_cnt, after_cnt, docs = committed_diffs[0]
             assert before_cnt == 0
-            assert after_cnt >= 6
+            assert after_cnt >= 1
             assert any(k.endswith("/app_settings/app_config") for k in docs)
         finally:
             db.close()
@@ -136,8 +136,8 @@ def test_health_and_dashboard_expose_storage_metadata(client):
     body = health.json()
     assert body["auth_provider"] == "firebase"
     assert body["firebase_project_id"] == "stridedesk-leads-2026"
-    assert body["storage_mode"] in ("local", "firebase")
-    assert body["database_backend"] in ("sqlite", "firestore")
+    assert body["storage_mode"] in ("local", "mongodb")
+    assert body["database_backend"] in ("sqlite", "mongodb")
 
     dash = client.get("/api/dashboard")
     assert dash.status_code == 200
@@ -146,3 +146,48 @@ def test_health_and_dashboard_expose_storage_metadata(client):
     # Missing static assets must 404 instead of serving index.html (prevents MIME blank screens)
     missing_js = client.get("/assets/nonexistent-hash.js")
     assert missing_js.status_code == 404
+
+
+def test_mongo_session_hydrate_and_flush_diff():
+    from backend.mongo_store import open_mongo_session
+
+    user = FirebaseUser(
+        uid="uid_mongo_1",
+        email="maya@example.com",
+        name="Maya",
+        picture="",
+        id_token="tok_123",
+    )
+    committed = []
+    empty = {
+        "app_settings": [],
+        "products": [],
+        "scrape_runs": [],
+        "customers": [],
+        "seen_posts": [],
+        "seen_users": [],
+        "calendar_events": [],
+    }
+
+    def fake_commit(uid, before_docs, after_docs):
+        committed.append((uid, len(before_docs), len(after_docs), after_docs))
+
+    with (
+        patch("backend.mongo_store._fetch_all_user_collections_mongo", return_value=empty),
+        patch("backend.mongo_store._commit_mongo_diff", side_effect=fake_commit),
+    ):
+        db, mem_engine, flush_fn = open_mongo_session(user)
+        try:
+            from backend.models import Product
+
+            assert db.query(Product).all() == []
+            flush_fn()
+            assert len(committed) == 1
+            uid, before_cnt, after_cnt, docs = committed[0]
+            assert uid == "uid_mongo_1"
+            assert before_cnt == 0
+            assert after_cnt >= 1
+            assert any(k.endswith("/app_settings/app_config") for k in docs)
+        finally:
+            db.close()
+            mem_engine.dispose()

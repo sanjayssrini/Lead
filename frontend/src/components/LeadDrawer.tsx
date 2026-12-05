@@ -8,6 +8,7 @@ import {
   X,
 } from "lucide-react";
 import type { Customer, CustomerStatus } from "../types";
+import { formatIstExact, formatPostTiming } from "../utils/time";
 import { PlatformBadge } from "./PlatformBadge";
 
 interface LeadDrawerProps {
@@ -112,9 +113,8 @@ export const LeadDrawer: React.FC<LeadDrawerProps> = ({
 
         <div className="post-quote">{customer.post_text}</div>
         <div style={{ fontFamily: "var(--font-mono)", fontSize: 11.5, color: "var(--ink-muted)" }}>
-          {customer.post_created_at
-            ? `Posted at: ${new Date(customer.post_created_at).toLocaleString()}`
-            : `Captured at: ${new Date(customer.created_at).toLocaleString()}`}
+          {formatPostTiming(customer.post_created_at, customer.created_at).label}
+          {customer.region_state ? ` · ${customer.region_city ? `${customer.region_city}, ` : ""}${customer.region_state}` : ""}
         </div>
 
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
@@ -199,7 +199,7 @@ export const LeadDrawer: React.FC<LeadDrawerProps> = ({
               <input
                 value={phone}
                 onChange={(e) => setPhone(e.target.value)}
-                placeholder="+1 ..."
+                placeholder="+91 98..."
               />
             </div>
           </div>
@@ -268,7 +268,7 @@ export const LeadDrawer: React.FC<LeadDrawerProps> = ({
               >
                 <div style={{ fontWeight: 600 }}>{act.summary}</div>
                 <div style={{ fontFamily: "var(--font-mono)", fontSize: 11, color: "var(--ink-muted)" }}>
-                  {new Date(act.created_at).toLocaleString()}
+                  {formatIstExact(act.created_at)}
                 </div>
               </div>
             ))}

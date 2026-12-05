@@ -2,6 +2,7 @@ import React, { useMemo, useState } from "react";
 import { CheckCircle2, ChevronLeft, ChevronRight, Download, ExternalLink } from "lucide-react";
 import { api } from "../api";
 import type { CalendarEvent } from "../types";
+import { formatIstExact, parseUtcIso } from "../utils/time";
 import { PlatformBadge } from "./PlatformBadge";
 
 interface CalendarViewProps {
@@ -44,7 +45,8 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
   const eventsByDay = useMemo(() => {
     const map = new Map<string, CalendarEvent[]>();
     for (const ev of events) {
-      const d = new Date(ev.start_at);
+      const d = parseUtcIso(ev.start_at);
+      if (!d) continue;
       const key = `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
       const list = map.get(key) || [];
       list.push(ev);
@@ -168,7 +170,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                 {events.map((ev) => (
                   <tr key={ev.id}>
                     <td style={{ fontFamily: "var(--font-mono)", fontSize: 12, whiteSpace: "nowrap" }}>
-                      {new Date(ev.start_at).toLocaleString()}
+                      {formatIstExact(ev.start_at)}
                       <div style={{ color: "var(--ink-muted)" }}>{ev.duration_mins} min</div>
                     </td>
                     <td>

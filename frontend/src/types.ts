@@ -1,5 +1,5 @@
 export type CustomerStatus = "new" | "pending" | "call_scheduled" | "success" | "rejected";
-export type DmTone = "friendly" | "punchy" | "coach";
+export type DmTone = "friendly" | "punchy" | "coach" | "regional";
 
 export interface ActivityItem {
   id: number;
@@ -49,6 +49,36 @@ export interface Customer {
   created_at: string;
   updated_at: string;
   activities: ActivityItem[];
+  region_state: string;
+  region_city: string;
+  dialect_cues: string[];
+  buyer_stage: string;
+  life_event: string;
+  why_reasons: string[];
+  bundle_suggestion: string;
+  bundle_value: number;
+  warmup_comment: string;
+  freshness_badge: string;
+  followup_stage: number;
+  followup_due_at: string | null;
+  refill_due_at: string | null;
+}
+
+export interface SmartBrainData {
+  summary_counts: {
+    fresh_to_dm: number;
+    followup_due: number;
+    reorder_due: number;
+    upcoming_calls: number;
+    closed_revenue: number;
+    currency_symbol: string;
+  };
+  state_counts: Record<string, number>;
+  top_region_spotlight: string;
+  today_gameplan: string[];
+  golden_window_leads: Customer[];
+  followup_due_leads: Customer[];
+  reorder_due_leads: Customer[];
 }
 
 export interface CalendarEvent {
@@ -114,6 +144,10 @@ export interface SettingsConfig {
   brand_name: string;
   client_name: string;
   target_region: string;
+  target_states: string[];
+  south_india_only: boolean;
+  max_post_age_days: number;
+  dialect_boost: boolean;
   currency_symbol: string;
   target_keywords: string[];
   enabled_platforms: string[];
@@ -124,12 +158,15 @@ export interface SettingsConfig {
   llm_provider: "local" | "xai" | "gemini" | "openai";
   llm_api_key: string;
   llm_model: string;
+  strict_official_apis: boolean;
   x_bearer_token: string;
   reddit_client_id: string;
   reddit_client_secret: string;
   threads_access_token: string;
   instagram_access_token: string;
   instagram_user_id: string;
+  facebook_access_token: string;
+  facebook_page_ids: string[];
   apify_token: string;
   apify_dataset_ids: string[];
 }

@@ -11,13 +11,14 @@ const LABELS: Record<string, string> = {
   x: "X (Twitter)",
   threads: "Threads",
   facebook: "Facebook",
+  quora: "Quora",
 };
 
 const STEPS = [
-  "Looking across fitness posts & questions...",
-  "Filtering out ads & brand accounts...",
-  "Matching each person to your products...",
-  "Writing warm, natural DM openers...",
+  "Scanning Tamil Nadu, Karnataka, Kerala & Andhra Pradesh...",
+  "Filtering out stale posts, brand ads & global noise...",
+  "Matching people to your products & services...",
+  "Drafting local warmups & tailored DMs...",
 ];
 
 export const SearchProgressCard: React.FC<SearchProgressCardProps> = ({ platforms }) => {

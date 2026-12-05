@@ -5,12 +5,14 @@ import {
   CheckCircle2,
   Clock,
   ExternalLink,
+  MapPin,
   MessageSquareShare,
   StickyNote,
   Trash2,
   XCircle,
 } from "lucide-react";
 import type { Customer, CustomerStatus, DmTone } from "../types";
+import { formatPostTiming } from "../utils/time";
 import { PlatformBadge } from "./PlatformBadge";
 
 interface LeadCardProps {
@@ -35,20 +37,6 @@ const STATUS_BADGE_TEXT: Record<CustomerStatus, string> = {
   success: "Bought!",
   rejected: "Skipped",
 };
-
-function formatPostTimestamp(iso: string | null, fallbackIso: string): string {
-  const target = iso || fallbackIso;
-  const d = new Date(target);
-  if (Number.isNaN(d.getTime())) return "";
-  const mins = Math.max(0, Math.round((Date.now() - d.getTime()) / 60000));
-  const rel =
-    mins < 60
-      ? `${mins}m ago`
-      : mins < 1440
-      ? `${Math.floor(mins / 60)}h ago`
-      : `${Math.floor(mins / 1440)}d ago`;
-  return `${iso ? "Posted" : "Added"} ${rel}`;
-}
 
 export const LeadCard: React.FC<LeadCardProps> = ({
   customer,
@@ -76,6 +64,7 @@ export const LeadCard: React.FC<LeadCardProps> = ({
   const initials = (customer.display_name || customer.username || "?")
     .slice(0, 2)
     .toUpperCase();
+  const timing = formatPostTiming(customer.post_created_at, customer.created_at);
 
   return (
     <article
@@ -92,14 +81,21 @@ export const LeadCard: React.FC<LeadCardProps> = ({
             )}
           </div>
           <div style={{ minWidth: 0 }}>
-            <div className="lead-name">{customer.display_name || customer.username}</div>
+            <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+              <div className="lead-name">{customer.display_name || customer.username}</div>
+              {(customer.region_city || customer.region_state) && (
+                <span className="badge-state">
+                  <MapPin size={10} /> {customer.region_city || customer.region_state}
+                </span>
+              )}
+            </div>
             <div className="lead-handle">
               <PlatformBadge platform={customer.platform} />
               <span>@{customer.username}</span>
               <span>·</span>
               <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
                 <Clock size={11} />
-                {formatPostTimestamp(customer.post_created_at, customer.created_at)}
+                {timing.label}
               </span>
             </div>
           </div>
