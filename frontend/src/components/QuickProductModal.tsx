@@ -92,7 +92,19 @@ export const QuickProductModal: React.FC<QuickProductModalProps> = ({
     }
   }, [editingProduct]);
 
+  const [activeTemplate, setActiveTemplate] = useState<string | null>(null);
+
   const applyTemplate = (tpl: (typeof STARTER_TEMPLATES)[number]) => {
+    if (activeTemplate === tpl.label) {
+      setActiveTemplate(null);
+      setName("");
+      setCategory("Weight Management & Meals");
+      setPrice(0);
+      setKeywords("");
+      setPitch("");
+      return;
+    }
+    setActiveTemplate(tpl.label);
     setName(tpl.name);
     setCategory(tpl.category);
     setPrice(tpl.price);

@@ -455,10 +455,12 @@ select {
   background: var(--status-success-bg);
   color: var(--status-success);
 }
+
 .intent-warm {
   background: var(--status-pending-bg);
   color: var(--status-pending);
 }
+
 .intent-cool {
   background: var(--bg-soft);
   color: var(--ink-secondary);
@@ -638,6 +640,7 @@ select {
     transform: scale(0.85);
     opacity: 0.9;
   }
+
   100% {
     transform: scale(1.45);
     opacity: 0;
@@ -648,6 +651,7 @@ select {
   from {
     opacity: 0.35;
   }
+
   to {
     opacity: 1;
   }
@@ -719,18 +723,22 @@ select {
   background: var(--status-new-bg);
   color: var(--status-new);
 }
+
 .status-tag.pending {
   background: var(--status-pending-bg);
   color: var(--status-pending);
 }
+
 .status-tag.call_scheduled {
   background: var(--status-call-bg);
   color: var(--status-call);
 }
+
 .status-tag.success {
   background: var(--status-success-bg);
   color: var(--status-success);
 }
+
 .status-tag.rejected {
   background: var(--status-rejected-bg);
   color: var(--status-rejected);
@@ -1252,7 +1260,7 @@ table.data-table td {
     gap: 8px;
   }
 
-  .desk-actions > .btn-primary {
+  .desk-actions>.btn-primary {
     grid-column: 1 / -1;
   }
 
@@ -1327,5 +1335,80 @@ table.data-table td {
     flex-direction: column;
     align-items: stretch;
     gap: 8px;
+  }
+}
+
+/* Onboarding Intro & Mobile-First Form Grid */
+.onboard-page {
+  min-height: 100vh;
+  background: var(--bg-canvas);
+  padding: 20px 14px 48px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+
+.onboard-card {
+  width: 100%;
+  max-width: 720px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  padding: 24px 22px;
+  box-shadow: 0 18px 46px rgba(24, 24, 27, 0.08);
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.onboard-form-box {
+  background: var(--bg-canvas);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.onboard-row-2 {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(110px, 1fr);
+  gap: 10px;
+}
+
+.onboard-row-even {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.onboard-catalog-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: 10px;
+}
+
+@media (max-width: 640px) {
+  .onboard-page {
+    padding: 12px 10px 36px;
+    justify-content: flex-start;
+  }
+
+  .onboard-card {
+    padding: 18px 14px;
+    border-radius: 16px;
+    gap: 14px;
+  }
+
+  .onboard-form-box {
+    padding: 12px;
+  }
+
+  .onboard-row-2,
+  .onboard-row-even,
+  .onboard-catalog-grid {
+    grid-template-columns: 1fr;
   }
 }
