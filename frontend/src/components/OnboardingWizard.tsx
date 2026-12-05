@@ -612,7 +612,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
                 StrideDesk <span className="brand-dot" />
               </div>
               <div style={{ fontSize: 12.5, color: "var(--ink-secondary)" }}>
-                Welcome{userName ? `, ${userName.split(" ")[0]}` : ""}! Step 1 of 2
+                Welcome{userName && !userName.includes("@") ? `, ${userName.split(" ")[0]}` : ""}! Step 1 of 2
               </div>
             </div>
             <span className="pill-btn active" style={{ cursor: "default", fontSize: 12 }}>
@@ -639,19 +639,18 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
           </div>
 
           {/* Toggleable 1-Tap Templates */}
-          <div style={{ display: "flex", flexWrap: "wrap", gap: 7 }}>
+          <div className="onboard-templates-grid">
             {QUICK_STARTERS.map((tpl) => {
               const selected = activeTemplate === tpl.label;
               return (
                 <button
                   key={tpl.label}
                   type="button"
-                  className={`pill-btn ${selected ? "active" : ""}`}
-                  style={{ fontSize: 12.5, padding: "5px 11px", display: "inline-flex", alignItems: "center", gap: 5 }}
+                  className={`pill-btn onboard-tpl-btn ${selected ? "active" : ""}`}
                   onClick={() => handleToggleStarter(tpl)}
                 >
                   {selected ? <Check size={12} /> : <Plus size={12} />}
-                  {tpl.label}
+                  <span>{tpl.label}</span>
                 </button>
               );
             })}

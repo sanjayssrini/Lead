@@ -1184,14 +1184,28 @@ table.data-table td {
   padding: 10px 12px;
 }
 
+.mobile-filter-toggle-row {
+  display: none;
+}
+
 .mobile-bottom-nav {
   display: none;
 }
 
 @media (max-width: 780px) {
   .top-nav {
-    padding: 10px 14px;
+    padding: 10px 12px;
     gap: 8px;
+    flex-wrap: nowrap;
+  }
+
+  .brand-title {
+    font-size: 19px;
+  }
+
+  .top-nav-right {
+    gap: 5px;
+    flex-shrink: 0;
   }
 
   .nav-pills {
@@ -1199,12 +1213,26 @@ table.data-table td {
   }
 
   .hide-xs {
-    display: none;
+    display: none !important;
   }
 
   .outside-add-prod-btn {
     padding: 6px 10px;
     font-size: 12px;
+  }
+
+  .mobile-filter-toggle-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .filter-collapse-box {
+    display: none !important;
+  }
+
+  .filter-collapse-box.is-open {
+    display: flex !important;
   }
 
   .mobile-bottom-nav {
@@ -1390,16 +1418,49 @@ table.data-table td {
   gap: 10px;
 }
 
+.onboard-templates-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.onboard-tpl-btn {
+  font-size: 12.5px;
+  padding: 5px 11px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+}
+
 @media (max-width: 640px) {
   .onboard-page {
-    padding: 12px 10px 36px;
+    padding: 10px 10px 32px;
     justify-content: flex-start;
   }
 
   .onboard-card {
-    padding: 18px 14px;
+    padding: 16px 13px;
     border-radius: 16px;
-    gap: 14px;
+    gap: 12px;
+  }
+
+  .onboard-templates-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+  }
+
+  .onboard-tpl-btn {
+    width: 100%;
+    padding: 7px 8px;
+    font-size: 12px;
+  }
+
+  .onboard-tpl-btn span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .onboard-form-box {

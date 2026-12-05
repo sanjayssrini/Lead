@@ -128,6 +128,7 @@ export function App() {
   const [initialLoaded, setInitialLoaded] = useState(false);
   const [onboardingDismissed, setOnboardingDismissed] = useState(false);
   const [spotlightTourOpen, setSpotlightTourOpen] = useState(false);
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
 
   const [pipelineStatusFilter, setPipelineStatusFilter] = useState<string>("all");
   const [pipelineStateFilter, setPipelineStateFilter] = useState<string>("all");
@@ -571,7 +572,7 @@ export function App() {
                 </button>
                 <button
                   type="button"
-                  className="btn btn-soft"
+                  className="btn btn-soft hide-xs"
                   onClick={() => {
                     setEditingProduct(null);
                     setQuickProductOpen(true);
@@ -593,8 +594,33 @@ export function App() {
               </div>
             </div>
 
+            {/* Mobile Compact Filter Toggle Bar */}
+            <div className="mobile-filter-toggle-row">
+              <button
+                type="button"
+                className={`btn btn-sm ${mobileFiltersOpen ? "btn-soft" : ""}`}
+                onClick={() => setMobileFiltersOpen((v) => !v)}
+                style={{ flex: 1, justifyContent: "space-between" }}
+              >
+                <span>
+                  Filters · {activeStates.length} States · {enabledApps.length} Apps · {maxAgeDays === 1 ? "24h" : `${maxAgeDays}d`}
+                </span>
+                <span style={{ fontSize: 11, opacity: 0.75 }}>{mobileFiltersOpen ? "Hide ▲" : "Edit ▼"}</span>
+              </button>
+              {customers.length > 0 && (
+                <button
+                  type="button"
+                  className="btn btn-sm btn-soft"
+                  onClick={() => setInboxMode((m) => (m === "focus" ? "grid" : "focus"))}
+                >
+                  {inboxMode === "focus" ? <LayoutGrid size={13} /> : <Square size={13} />}
+                  {inboxMode === "focus" ? "Grid" : "Focus"}
+                </button>
+              )}
+            </div>
+
             {/* Target States, Apps, Freshness & View Mode */}
-            <div className="summary-strip" style={{ flexDirection: "column", alignItems: "stretch", gap: 10 }}>
+            <div className={`summary-strip filter-collapse-box ${(mobileFiltersOpen || spotlightTourOpen) ? "is-open" : ""}`} style={{ flexDirection: "column", alignItems: "stretch", gap: 10 }}>
               <div data-tour="geo-bar" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
                 <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
                   <span style={{ fontSize: 12, fontWeight: 700, color: "var(--ink-secondary)", display: "inline-flex", alignItems: "center", gap: 4 }}>

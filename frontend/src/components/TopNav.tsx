@@ -55,7 +55,7 @@ export const TopNav: React.FC<TopNavProps> = ({
           <div className="brand-title">
             StrideDesk <span className="brand-dot" />
           </div>
-          <span className="brand-sub">{brandName}</span>
+          <span className="brand-sub hide-xs">{brandName}</span>
         </div>
 
         <nav className="nav-pills" aria-label="Main navigation">
@@ -117,7 +117,7 @@ export const TopNav: React.FC<TopNavProps> = ({
             title="Quickly add a product or service"
           >
             <Plus size={14} />
-            Add Product
+            <span className="hide-xs">Add </span>Product
           </button>
 
           <button type="button" className="btn btn-sm hide-xs" onClick={onOpenTutorial}>
