@@ -87,12 +87,29 @@ def get_mongo_database():
         if _CLIENT_CACHE["client"] is not None and _CLIENT_CACHE["uri"] == uri:
             client = _CLIENT_CACHE["client"]
         else:
-            client = MongoClient(
-                uri,
-                serverSelectionTimeoutMS=6000,
-                connectTimeoutMS=6000,
-                socketTimeoutMS=12000,
-            )
+            try:
+                client = MongoClient(
+                    uri,
+                    serverSelectionTimeoutMS=6000,
+                    connectTimeoutMS=6000,
+                    socketTimeoutMS=12000,
+                )
+            except Exception:
+                # Some local/ISP DNS servers time out on mongodb+srv:// SRV lookups; fall back to public DNS
+                try:
+                    import dns.resolver
+
+                    res = dns.resolver.Resolver(configure=False)
+                    res.nameservers = ["8.8.8.8", "1.1.1.1"]
+                    dns.resolver.default_resolver = res
+                except Exception:
+                    pass
+                client = MongoClient(
+                    uri,
+                    serverSelectionTimeoutMS=6000,
+                    connectTimeoutMS=6000,
+                    socketTimeoutMS=12000,
+                )
             _CLIENT_CACHE["uri"] = uri
             _CLIENT_CACHE["client"] = client
     return client[get_mongo_db_name()]

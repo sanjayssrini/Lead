@@ -42,14 +42,14 @@ def get_db_path() -> Path:
 
 def get_database_backend(authenticated_firebase: bool = False) -> str:
     """Return active database backend ('mongodb' or 'sqlite')."""
-    if is_mongo_configured() or (authenticated_firebase and is_vercel_runtime()):
+    if authenticated_firebase and (is_mongo_configured() or is_vercel_runtime()):
         return "mongodb"
     return "sqlite"
 
 
 def get_storage_mode(authenticated_firebase: bool = False) -> str:
     """Return 'mongodb' when synced with MongoDB Atlas, else 'local'."""
-    if is_mongo_configured() or (authenticated_firebase and is_vercel_runtime()):
+    if authenticated_firebase and (is_mongo_configured() or is_vercel_runtime()):
         return "mongodb"
     return "local"
 
