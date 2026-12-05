@@ -87,13 +87,21 @@ def get_mongo_database():
         if _CLIENT_CACHE["client"] is not None and _CLIENT_CACHE["uri"] == uri:
             client = _CLIENT_CACHE["client"]
         else:
+            client_kwargs: dict[str, Any] = {
+                "serverSelectionTimeoutMS": 6000,
+                "connectTimeoutMS": 6000,
+                "socketTimeoutMS": 12000,
+            }
+            if uri.startswith("mongodb+srv://") or "tls=true" in uri.lower():
+                client_kwargs["tls"] = True
+                try:
+                    import certifi
+
+                    client_kwargs["tlsCAFile"] = certifi.where()
+                except ImportError:
+                    pass
             try:
-                client = MongoClient(
-                    uri,
-                    serverSelectionTimeoutMS=6000,
-                    connectTimeoutMS=6000,
-                    socketTimeoutMS=12000,
-                )
+                client = MongoClient(uri, **client_kwargs)
             except Exception:
                 # Some local/ISP DNS servers time out on mongodb+srv:// SRV lookups; fall back to public DNS
                 try:
@@ -104,12 +112,7 @@ def get_mongo_database():
                     dns.resolver.default_resolver = res
                 except Exception:
                     pass
-                client = MongoClient(
-                    uri,
-                    serverSelectionTimeoutMS=6000,
-                    connectTimeoutMS=6000,
-                    socketTimeoutMS=12000,
-                )
+                client = MongoClient(uri, **client_kwargs)
             _CLIENT_CACHE["uri"] = uri
             _CLIENT_CACHE["client"] = client
     return client[get_mongo_db_name()]
@@ -127,7 +130,10 @@ def _fetch_all_user_collections_mongo(uid: str) -> dict[str, list[dict[str, Any]
     except HTTPException:
         raise
     except Exception as exc:
-        raise HTTPException(status_code=502, detail=f"MongoDB read failed: {exc}") from exc
+        msg = str(exc)
+        if "TLSV1_ALERT_INTERNAL_ERROR" in msg:
+            msg = f"{msg} — Tip: In MongoDB Atlas → Network Access, add IP 0.0.0.0/0 (Allow Access from Anywhere) for Vercel."
+        raise HTTPException(status_code=502, detail=f"MongoDB read failed: {msg}") from exc
     return out
 
 
