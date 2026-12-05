@@ -24,12 +24,23 @@ from backend.discovery_engine import (
     build_rag_fusion_queries,
     discover_social_candidates_async,
 )
+from backend.graph_crawler import (
+    classify_subreddit_topic,
+    extract_rm3_expansion_terms,
+    extract_subreddit_interlinks,
+    is_relevant_comment_buyer,
+    load_graph_state,
+    pick_next_prefixes,
+    select_hop_subreddits,
+    upsert_graph_discovery,
+)
 from backend.intelligence import (
     SOUTH_INDIA_STATES,
     STATE_LOCATION_SIGNALS,
     _word_hit,
     analyze_lead,
     customer_meta_key,
+    detect_south_india_location,
     get_customer_smart_meta_map,
     is_non_buyer_or_seller,
     save_customer_smart_meta_map,
@@ -54,9 +65,11 @@ STATE_SUBREDDITS: dict[str, list[str]] = {
 
 INDIAN_WELLNESS_SUBREDDITS = [
     "Fitness_India",
+    "IndianHaircare",
+    "IndianSkincareAddicts",
+    "PCOSIndia",
     "indianfitness",
     "TwoXIndia",
-    "IndianSkincareAddicts",
     "indiasocial",
 ]
 
@@ -223,22 +236,42 @@ def _is_relevant_social_buyer_text(text: str, extra_terms: Optional[list[str]] =
     article_or_shop_noise = (
         "persistent cough", "night sweats", "blood in sputum", "watch out for symptoms",
         "unexplained weight loss", "reduce breast size", "myntra", "zudio", "savana",
-        "where do y'all shop", "tired of shopping",
+        "where do y'all shop", "tired of shopping", "bridal makeup", "sangeet",
+        "bakery", "cook needed", "hair salon", "fuel", "petrol", "litre",
+        "evil eye", "nuclear power", "health insurance", "irdai", "mess options",
+        "plan a day", "bariatric", "meetup", "meetups", "food places", "restaurant",
+        "little luxuries", "introducing ", "prp", "gfc", "exosome", "cerave",
+        "moisturizing cream", "hair back restore", "dm to order", "book your",
+        "save this", "send it to", "share this with", "follow for more",
+        "hairtreatments", "haircaretips", "haircut", "groom", "hypothyroidism weight loss",
+        "nandi hills", "late night drives", "heading solo", "procafe", "procafé", "café",
+        "open box", "for sale", "selling ", "dm if interested",
+        "chai talks", "story sharing", "anyone chai", "roleplay", "role play",
+        "f4m", "m4f", "f4a", "m4a", "cuck", "hookup", "hook up", "3 couples",
+        "respectful bull", "experienced bull", "judge the spa", "spa is worth",
     )
-    if any(tok in low for tok in article_or_shop_noise):
+    if any(_word_hit(low, tok) for tok in article_or_shop_noise):
+        return False
+    if re.search(r"\[(f4m|m4f|m4a|f4a|r4r)\]", low):
         return False
 
     nutrition_cues = [
         "protein", "whey", "creatine", "supplement", "weight loss", "fat loss",
         "belly fat", "lose weight", "inch loss", "herbalife", "formula 1", "afresh",
         "aloe", "acidity", "bloating", "bloat", "constipation", "collagen",
-        "skin booster", "skin glow", "dull skin", "hair fall", "hairfall",
-        "bridal", "joint pain", "knee pain", "cholesterol", "omega", "calcium",
-        "vitamin d", "pcod", "pcos", "postpartum", "energy", "fatigue",
-        "feeling tired", "always tired", "tired all day", "very tired",
-        "chai", "hydration", "electrolyte", "cramps", "dinoshake", "kids nutrition",
-        "nutrition", "nutritionist", "dietitian", "dietician", "diet plan", "diet",
-        "shake", "meal replacement", "gut health", "metabolism", "glp-1", "immunity",
+        "skin booster", "skin glow", "dull skin", "hair fall", "hairfall", "hair loss",
+        "hair thinning", "thinning", "hard water", "dandruff", "scalp",
+        "joint pain", "knee pain", "cholesterol", "omega", "calcium",
+        "vitamin d", "b12", "iron deficiency", "hemoglobin", "thyroid", "diabetes",
+        "blood sugar", "pcod", "pcos", "postpartum", "energy", "fatigue",
+        "feeling tired", "always tired", "tired all day", "very tired", "low energy",
+        "weakness", "stamina", "quit chai", "chai cravings", "green tea", "herbal tea",
+        "hydration", "electrolyte", "cramps",
+        "dinoshake", "kids nutrition", "nutrition", "nutritionist", "dietitian",
+        "dietician", "diet plan", "diet", "shake", "meal replacement", "gut health",
+        "digestion", "acid reflux", "ibs", "metabolism", "glp-1", "immunity",
+        "overweight", "obesity", "underweight", "weight gain", "muscle gain",
+        "skincare", "skin care", "pigmentation", "calorie deficit",
         "adjustable bench", "dumbbell", "kettlebell", "treadmill",
     ]
     for et in extra_terms or []:
@@ -252,9 +285,10 @@ def _is_relevant_social_buyer_text(text: str, extra_terms: Optional[list[str]] =
     buyer_cues = (
         "?", "suggest", "recommend", "looking for", "which ", "anyone ", "worth ",
         "should i", "need ", "help", "started", "switched from", "under ", "budget",
-        "good ", "how to reduce", "how to lose", "advice", "tried", "review",
+        "good ", "how to", "advice", "tried", "review",
         "please share", "amma", "parents", "for my mom", "for my mother",
         "considering", "struggling", "suffering", "unable to", "facing", "tips",
+        "want to", "trying to", "remedy", "solution", "problem", "issue",
     )
     return any(bc in low for bc in buyer_cues)
 
@@ -830,11 +864,14 @@ async def _scrape_reddit_async(
     search_all: bool = True,
     max_age_days: int = 14,
     search_sem: Optional[asyncio.Semaphore] = None,
+    page_cursors: Optional[dict[str, int]] = None,
+    graph_state: Optional[dict[str, Any]] = None,
+    south_authors: Optional[dict[str, str]] = None,
 ) -> tuple[list[dict[str, Any]], str]:
-    """Fetch fresh Reddit buyer leads via OAuth (if set), paced Arctic Shift sweeps, & Yahoo RRF."""
+    """Fetch fresh Reddit buyer leads via OAuth (if set) or 3-Hop Interlinked Graph Crawl (Focused Crawl + PageRank + RM3)."""
     chosen_states = [s for s in (target_states or SOUTH_INDIA_STATES) if s in STATE_SUBREDDITS] or list(SOUTH_INDIA_STATES)
     state_subs: list[str] = []
-    for idx in (0, 1):
+    for idx in (0, 1, 2):
         for st in chosen_states:
             if idx < len(STATE_SUBREDDITS[st]):
                 state_subs.append(STATE_SUBREDDITS[st][idx])
@@ -850,7 +887,13 @@ async def _scrape_reddit_async(
     known_post_ids = set(db.scalars(select(SeenPost.external_post_id).where(SeenPost.platform == "reddit")).all())
     items: list[dict[str, Any]] = []
     seen_ids: set[str] = set()
-    arctic_sem = asyncio.Semaphore(4)
+    arctic_sem = asyncio.Semaphore(3)
+    graph = graph_state if graph_state is not None else load_graph_state(None)
+    author_geo = south_authors if south_authors is not None else {}
+    for cs in custom_subreddits or []:
+        c_sub = normalize_subreddit(cs)
+        if c_sub:
+            upsert_graph_discovery(graph, c_sub, prior_boost=2.5)
 
     try:
         async with httpx.AsyncClient(
@@ -904,9 +947,15 @@ async def _scrape_reddit_async(
                             )
                         return items, f"Reddit OAuth (South India): {len(items)} fresh posts"
 
-            def _extract_arctic_rows(raw_rows: list[dict[str, Any]], fallback_sub: str) -> list[dict[str, Any]]:
+            def _extract_arctic_rows(
+                raw_rows: list[dict[str, Any]],
+                fallback_sub: str,
+                inherit_author_geo: bool = False,
+            ) -> list[dict[str, Any]]:
                 parsed_out: list[dict[str, Any]] = []
                 for d in raw_rows:
+                    if d.get("over_18"):
+                        continue
                     author = str(d.get("author") or "").strip()
                     pid = str(d.get("id") or "").strip()
                     utc = float(d.get("created_utc") or 0)
@@ -916,11 +965,14 @@ async def _scrape_reddit_async(
                         continue
                     title = str(d.get("title") or "").strip()
                     body = str(d.get("selftext") or d.get("body") or "").strip()
+                    if body in ("[removed]", "[deleted]"):
+                        body = ""
                     text = f"{title}\n{body}".strip() if body else title
                     if not _is_relevant_social_buyer_text(text, terms):
                         continue
                     sub_label = str(d.get("subreddit") or fallback_sub)
                     permalink = str(d.get("permalink") or f"/r/{sub_label}/comments/{pid}/")
+                    q_region = author_geo.get(author, "") if inherit_author_geo else ""
                     parsed_out.append(
                         {
                             "platform": "reddit",
@@ -931,71 +983,256 @@ async def _scrape_reddit_async(
                             "post_url": f"https://www.reddit.com{permalink}",
                             "post_text": text,
                             "post_created_at": utc if utc else None,
+                            "query_verified_region": q_region,
                         }
                     )
                 return parsed_out
 
-            async def _fetch_arctic(endpoint: str, params: dict[str, Any], label: str) -> list[dict[str, Any]]:
-                async with arctic_sem:
-                    try:
-                        resp = await client.get(
-                            f"https://arctic-shift.photon-reddit.com/api/{endpoint}/search",
-                            params=params,
-                            follow_redirects=True,
-                        )
-                        await asyncio.sleep(0.05)
-                        if resp.status_code != 200:
+            async def _fetch_arctic_json(url: str, params: dict[str, Any]) -> list[dict[str, Any]]:
+                for attempt in range(3):
+                    async with arctic_sem:
+                        try:
+                            resp = await client.get(url, params=params, follow_redirects=True)
+                            await asyncio.sleep(0.11)
+                            if resp.status_code == 200:
+                                return (resp.json() or {}).get("data") or []
+                            if resp.status_code == 422 and attempt < 2:
+                                await asyncio.sleep(0.55 * (attempt + 1))
+                                continue
                             return []
-                        rows = (resp.json() or {}).get("data") or []
-                        return _extract_arctic_rows(rows, label)
-                    except Exception:
-                        return []
+                        except Exception:
+                            return []
+                return []
 
-            arctic_tasks = [
-                _fetch_arctic("posts", {"subreddit": sub, "after": after_epoch, "sort": "desc", "limit": 75}, sub)
-                for sub in city_subs[:8]
-            ]
-            if search_all:
-                for w_sub, w_lim in (("indianfitness", 80), ("Fitness_India", 80), ("IndianSkincareAddicts", 60)):
-                    arctic_tasks.append(
-                        _fetch_arctic(
-                            "posts",
-                            {"subreddit": w_sub, "after": after_epoch, "sort": "desc", "limit": w_lim},
-                            w_sub,
-                        )
+            async def _fetch_arctic_pages(sub: str, pages: int = 1, page_limit: int = 100) -> tuple[str, list[dict[str, Any]], list[dict[str, Any]]]:
+                raw_collected: list[dict[str, Any]] = []
+                now_ts = int(datetime.now(timezone.utc).timestamp())
+                saved_cursor = int((page_cursors or {}).get(sub.lower(), 0) or 0)
+                has_saved = (after_epoch + 3600) < saved_cursor < now_ts
+                before_ts = now_ts
+                for pg_idx in range(pages):
+                    if pg_idx == 1 and has_saved and saved_cursor < before_ts:
+                        before_ts = saved_cursor
+                    rows = await _fetch_arctic_json(
+                        "https://arctic-shift.photon-reddit.com/api/posts/search",
+                        {"subreddit": sub, "after": after_epoch, "before": before_ts, "sort": "desc", "limit": page_limit},
                     )
+                    if not rows:
+                        if page_cursors is not None and has_saved and pg_idx >= 1:
+                            page_cursors.pop(sub.lower(), None)
+                        break
+                    raw_collected.extend(rows)
+                    oldest = min(int(r.get("created_utc") or before_ts) for r in rows)
+                    if oldest >= before_ts or oldest <= after_epoch + 1800:
+                        if page_cursors is not None and (pg_idx >= 1 or not has_saved):
+                            page_cursors.pop(sub.lower(), None)
+                        break
+                    before_ts = oldest
+                    if page_cursors is not None:
+                        page_cursors[sub.lower()] = before_ts
+                return sub, raw_collected, _extract_arctic_rows(raw_collected, sub, inherit_author_geo=True)
 
-            arctic_coro = asyncio.gather(*arctic_tasks, return_exceptions=True)
-            web_coro = _discover_platform_via_framework(
-                "reddit",
-                client,
-                search_sem or asyncio.Semaphore(3),
-                keywords,
-                limit,
-                chosen_states,
-                page_offset=1,
-                max_age_days=max_age_days,
-                search_sem=search_sem,
+            # HOP 1: Select top Topic-Sensitive PageRank hubs (primary city + top graph subs)
+            hop1_subs = select_hop_subreddits(
+                graph,
+                target_terms=terms,
+                target_states=chosen_states,
+                limit=8,
+                allow_seed_first=True,
             )
-            batches, web_res = await asyncio.gather(arctic_coro, web_coro, return_exceptions=True)
-            if isinstance(batches, list):
-                for batch in batches:
-                    if not isinstance(batch, list):
-                        continue
-                    for it in batch:
-                        if it["external_post_id"] not in seen_ids:
-                            seen_ids.add(it["external_post_id"])
-                            items.append(it)
-            if isinstance(web_res, tuple):
-                web_rows, _ = web_res
-                for it in web_rows:
+            for c_sub in city_subs[:4]:
+                if c_sub.lower() not in {s.lower() for s in hop1_subs}:
+                    hop1_subs.insert(0, c_sub)
+            hop1_subs = hop1_subs[:8]
+            crawled_lower: set[str] = {s.lower() for s in hop1_subs}
+
+            deep_city = {"chennai": 2, "bangalore": 3, "kochi": 2, "kerala": 2, "fittamil": 2, "indianhaircare": 2, "fitness_india": 2}
+            hop1_results = await asyncio.gather(
+                *(_fetch_arctic_pages(sub, pages=deep_city.get(sub.lower(), 1), page_limit=100) for sub in hop1_subs),
+                return_exceptions=True,
+            )
+
+            hop1_raw_posts: list[dict[str, Any]] = []
+            south_seed_threads: list[tuple[dict[str, Any], str]] = []
+            for res in hop1_results:
+                if not isinstance(res, tuple):
+                    continue
+                sub_name, raw_rows, buyer_items = res
+                hop1_raw_posts.extend(raw_rows)
+                node_meta = graph["nodes"].get(sub_name.lower())
+                if node_meta is not None:
+                    node_meta["visits"] = int(node_meta.get("visits", 0) or 0) + 1
+
+                sub_south_yield = 0
+                raw_by_id = {str(r.get("id") or ""): r for r in raw_rows}
+                for it in buyer_items:
                     if it["external_post_id"] not in seen_ids:
                         seen_ids.add(it["external_post_id"])
                         items.append(it)
+                    geo = detect_south_india_location(
+                        it["post_text"],
+                        source_hint=it["display_name"],
+                        target_states=chosen_states,
+                    )
+                    inferred_state = geo["state"] if geo["is_south_india"] else it.get("query_verified_region", "")
+                    if inferred_state and not geo["is_excluded_outside"]:
+                        sub_south_yield += 1
+                        au = str(it.get("username") or "").strip()
+                        if au and au not in ("[deleted]", "AutoModerator"):
+                            author_geo[au] = inferred_state
+                        orig_raw = raw_by_id.get(it["external_post_id"])
+                        if orig_raw is not None:
+                            south_seed_threads.append((orig_raw, inferred_state))
+                if node_meta is not None and sub_south_yield > 0:
+                    node_meta["yields"] = int(node_meta.get("yields", 0) or 0) + sub_south_yield
+
+            # Extract inline r/... mentions & crossposts to interlink the graph
+            edges1, _ = extract_subreddit_interlinks(hop1_raw_posts)
+            for src_s, dst_s, ew in edges1:
+                upsert_graph_discovery(graph, dst_s, prior_boost=0.8, source_sub=src_s, edge_weight=ew)
+
+            # HOP 2 (Parallel): Dynamic Subreddit Prefix Search + Author Bipartite Walk + Thread-Comment Buyers
+            if search_all:
+                prefixes = pick_next_prefixes(graph, terms, chosen_states, count=2)
+                walk_authors = [
+                    au for au in dict.fromkeys(
+                        [t_p.get("author", "") for t_p, _ in south_seed_threads] + list(author_geo.keys())
+                    )
+                    if au and au not in ("[deleted]", "AutoModerator")
+                ][:4]
+                seed_threads = south_seed_threads[:4]
+
+                prefix_coros = [
+                    _fetch_arctic_json("https://arctic-shift.photon-reddit.com/api/subreddits/search", {"subreddit_prefix": px, "limit": 20})
+                    for px in prefixes
+                ]
+                author_coros = [
+                    _fetch_arctic_json("https://arctic-shift.photon-reddit.com/api/posts/search", {"author": au, "after": after_epoch, "limit": 20})
+                    for au in walk_authors
+                ]
+                comment_coros = [
+                    _fetch_arctic_json("https://arctic-shift.photon-reddit.com/api/comments/search", {"link_id": str(tp.get("id")), "limit": 50})
+                    for tp, _ in seed_threads
+                ]
+
+                pref_res, auth_res, comm_res = await asyncio.gather(
+                    asyncio.gather(*prefix_coros, return_exceptions=True),
+                    asyncio.gather(*author_coros, return_exceptions=True),
+                    asyncio.gather(*comment_coros, return_exceptions=True),
+                )
+
+                for batch in pref_res:
+                    if not isinstance(batch, list):
+                        continue
+                    for s_item in batch:
+                        if s_item.get("over18"):
+                            continue
+                        dname = str(s_item.get("display_name") or "").strip()
+                        stitle = str(s_item.get("title") or "").strip()
+                        ok, prior = classify_subreddit_topic(dname, stitle, terms)
+                        if ok:
+                            upsert_graph_discovery(graph, dname, prior_boost=prior * 0.5, source_sub="Fitness_India", edge_weight=1.4)
+
+                for au, batch in zip(walk_authors, auth_res):
+                    if not isinstance(batch, list):
+                        continue
+                    au_state = author_geo.get(au, "")
+                    for p in batch:
+                        dsub = str(p.get("subreddit") or "").strip()
+                        ok, _ = classify_subreddit_topic(dsub, str(p.get("title") or ""), terms)
+                        if ok:
+                            upsert_graph_discovery(graph, dsub, prior_boost=1.4, source_sub="Chennai", edge_weight=2.4, state_tag=au_state)
+                    for it in _extract_arctic_rows(batch, "reddit", inherit_author_geo=True):
+                        if au_state and not it.get("query_verified_region"):
+                            it["query_verified_region"] = au_state
+                        if it["external_post_id"] not in seen_ids:
+                            seen_ids.add(it["external_post_id"])
+                            items.append(it)
+
+                for (parent_p, parent_state), batch in zip(seed_threads, comm_res):
+                    if not isinstance(batch, list):
+                        continue
+                    c_edges, _ = extract_subreddit_interlinks(batch)
+                    for src_s, dst_s, ew in c_edges:
+                        upsert_graph_discovery(graph, dst_s, prior_boost=1.0, source_sub=src_s, edge_weight=ew)
+                    op_auth = str(parent_p.get("author") or "")
+                    parent_sub = str(parent_p.get("subreddit") or "reddit")
+                    parent_id = str(parent_p.get("id") or "")
+                    for cm in batch:
+                        if cm.get("over_18"):
+                            continue
+                        ca = str(cm.get("author") or "").strip()
+                        cid = str(cm.get("id") or "").strip()
+                        utc = float(cm.get("created_utc") or 0)
+                        cbody = str(cm.get("body") or "").strip()
+                        if not ca or not cid or ca in ("[deleted]", "AutoModerator", op_auth) or "modteam" in ca.lower():
+                            continue
+                        if utc and utc < after_epoch:
+                            continue
+                        ext_cid = f"c_{cid}"
+                        if ext_cid in known_post_ids or ext_cid in seen_ids:
+                            continue
+                        if not is_relevant_comment_buyer(cbody, terms):
+                            continue
+                        seen_ids.add(ext_cid)
+                        permalink = str(cm.get("permalink") or f"/r/{parent_sub}/comments/{parent_id}/_/{cid}/")
+                        items.append(
+                            {
+                                "platform": "reddit",
+                                "username": ca,
+                                "display_name": f"u/{ca} (r/{parent_sub} · thread)",
+                                "profile_url": f"https://www.reddit.com/user/{ca}",
+                                "external_post_id": ext_cid,
+                                "post_url": f"https://www.reddit.com{permalink}",
+                                "post_text": cbody,
+                                "post_created_at": utc if utc else None,
+                                "query_verified_region": parent_state,
+                            }
+                        )
+
+                # HOP 3: Crawl top unvisited Topic-Sensitive PageRank interlinked subreddits!
+                hop3_subs = select_hop_subreddits(
+                    graph,
+                    target_terms=terms,
+                    target_states=chosen_states,
+                    exclude_lower=crawled_lower,
+                    limit=6,
+                    allow_seed_first=False,
+                )
+                if hop3_subs:
+                    hop3_results = await asyncio.gather(
+                        *(_fetch_arctic_pages(sub, pages=1, page_limit=100) for sub in hop3_subs),
+                        return_exceptions=True,
+                    )
+                    for res in hop3_results:
+                        if not isinstance(res, tuple):
+                            continue
+                        sub_name, _, buyer_items = res
+                        node_meta = graph["nodes"].get(sub_name.lower())
+                        if node_meta is not None:
+                            node_meta["visits"] = int(node_meta.get("visits", 0) or 0) + 1
+                        s_yield = 0
+                        for it in buyer_items:
+                            if it["external_post_id"] not in seen_ids:
+                                seen_ids.add(it["external_post_id"])
+                                items.append(it)
+                            geo = detect_south_india_location(
+                                it["post_text"],
+                                source_hint=it["display_name"],
+                                target_states=chosen_states,
+                            )
+                            st = geo["state"] if geo["is_south_india"] else it.get("query_verified_region", "")
+                            if st and not geo["is_excluded_outside"]:
+                                s_yield += 1
+                                au = str(it.get("username") or "").strip()
+                                if au and au not in ("[deleted]", "AutoModerator"):
+                                    author_geo[au] = st
+                        if node_meta is not None and s_yield > 0:
+                            node_meta["yields"] = int(node_meta.get("yields", 0) or 0) + s_yield
     except Exception as exc:
         return items, f"Reddit notice: {str(exc) or type(exc).__name__}"
 
-    return items, f"Reddit (South India ArcticShift+Web <={max_age_days}d): {len(items)} buyer leads"
+    return items, f"Reddit (3-Hop Interlinked Graph <={max_age_days}d): {len(items)} buyer leads"
 
 
 async def _discover_platform_via_framework(
@@ -1044,7 +1281,8 @@ async def _discover_platform_via_framework(
     store_tokens = (
         "sups", "supplement", "nutrition", "store", "shop", "mart", "pharma", "official",
         "deals", "talks", "clinic", "coaching", "hospital", "aesthetic", "dermat", "studio",
-        "salon", "academy", "wellness", "physio",
+        "salon", "academy", "wellness", "physio", "dietitian", "dietician", "bariatric",
+        "surgeon", "bakery", "slimming", "lifeslimming", "drmohans", "institution",
     )
     ig_reserved = {"p", "reel", "reels", "explore", "popular", "accounts", "stories", "tv", "tags", "about", "directory"}
     fb_reserved = {"groups", "share", "watch", "marketplace", "events", "pages", "hashtag", "login", "help", "policies"}
@@ -1799,6 +2037,22 @@ async def run_live_scrape_async(
     search_all_flag = reddit_search_all if reddit_search_all is not None else bool(settings.get("reddit_search_all", True))
 
     search_offsets = _get_json_setting(db, "search_page_offsets")
+    reddit_cursors: dict[str, int] = {
+        str(k): int(v) for k, v in _get_json_setting(db, "reddit_page_cursors").items() if str(v).isdigit()
+    }
+    reddit_cursors_snapshot = dict(reddit_cursors)
+    graph_state = load_graph_state(_get_json_setting(db, "reddit_knowledge_graph"))
+    south_authors: dict[str, str] = {
+        str(k): str(v) for k, v in _get_json_setting(db, "reddit_south_authors").items() if v
+    }
+    south_authors_snapshot = dict(south_authors)
+    rm3_state = _get_json_setting(db, "rm3_feedback_state")
+    saved_rm3_terms = [str(t) for t in (rm3_state.get("terms") or []) if isinstance(t, str) and t.strip()]
+    web_keywords = list(keywords)
+    if len(web_keywords) > 2 and saved_rm3_terms and any(int(search_offsets.get(p, 1) or 1) > 1 for p in ("x", "instagram", "facebook", "threads")):
+        for rt in saved_rm3_terms[:2]:
+            if rt.lower() not in {k.lower() for k in web_keywords}:
+                web_keywords.append(rt)
     ig_hashtag_cache: dict[str, str] = {
         str(k): str(v) for k, v in _get_json_setting(db, "ig_hashtag_cache").items() if v
     }
@@ -1812,7 +2066,7 @@ async def run_live_scrape_async(
 
     async def _bounded(plat_name: str, coro):
         try:
-            return await asyncio.wait_for(coro, timeout=35.0)
+            return await asyncio.wait_for(coro, timeout=42.0)
         except (TimeoutError, asyncio.TimeoutError, asyncio.CancelledError):
             return [], f"{plat_name.title()} timed out cleanly."
         except Exception as exc:
@@ -1837,6 +2091,9 @@ async def run_live_scrape_async(
                             search_all=search_all_flag,
                             max_age_days=fresh_days,
                             search_sem=search_sem,
+                            page_cursors=reddit_cursors,
+                            graph_state=graph_state,
+                            south_authors=south_authors,
                         ),
                     )
                 )
@@ -1845,7 +2102,7 @@ async def run_live_scrape_async(
                     _bounded(
                         plat,
                         _scrape_x_async(
-                            shared_client, sem, keywords, limit_per_platform,
+                            shared_client, sem, web_keywords, limit_per_platform,
                             settings.get("x_bearer_token", ""),
                             target_states=chosen_states,
                             page_offset=offset,
@@ -1860,7 +2117,7 @@ async def run_live_scrape_async(
                     _bounded(
                         plat,
                         _scrape_instagram_async(
-                            shared_client, sem, keywords=keywords, limit=limit_per_platform,
+                            shared_client, sem, keywords=web_keywords, limit=limit_per_platform,
                             instagram_token=settings.get("instagram_access_token", ""),
                             instagram_user_id=settings.get("instagram_user_id", ""),
                             apify_token=settings.get("apify_token", ""),
@@ -1879,7 +2136,7 @@ async def run_live_scrape_async(
                     _bounded(
                         plat,
                         _scrape_threads_async(
-                            shared_client, sem, keywords=keywords, limit=limit_per_platform,
+                            shared_client, sem, keywords=web_keywords, limit=limit_per_platform,
                             threads_token=settings.get("threads_access_token", ""),
                             target_states=chosen_states,
                             page_offset=offset,
@@ -1894,7 +2151,7 @@ async def run_live_scrape_async(
                     _bounded(
                         plat,
                         _scrape_facebook_async(
-                            shared_client, sem, keywords=keywords, limit=limit_per_platform,
+                            shared_client, sem, keywords=web_keywords, limit=limit_per_platform,
                             facebook_token=settings.get("facebook_access_token", ""),
                             page_ids=settings.get("facebook_page_ids", []),
                             apify_token=settings.get("apify_token", ""),
@@ -1912,17 +2169,54 @@ async def run_live_scrape_async(
 
     if ig_hashtag_cache != ig_cache_snapshot:
         _save_json_setting(db, "ig_hashtag_cache", ig_hashtag_cache)
+    if reddit_cursors != reddit_cursors_snapshot:
+        _save_json_setting(db, "reddit_page_cursors", reddit_cursors)
+    if "reddit" in norm_platforms:
+        # Cap edges/authors cleanly so persistent JSON stays lightweight across SQLite & Firestore
+        if len(graph_state.get("edges", [])) > 300:
+            graph_state["edges"] = graph_state["edges"][-300:]
+        _save_json_setting(db, "reddit_knowledge_graph", graph_state)
+        if south_authors != south_authors_snapshot:
+            trimmed_authors = dict(list(south_authors.items())[-150:])
+            _save_json_setting(db, "reddit_south_authors", trimmed_authors)
 
     for plat in norm_platforms:
         if plat in ("x", "instagram", "threads", "facebook"):
             curr_off = int(search_offsets.get(plat, 1) or 1)
-            search_offsets[plat] = 11 if curr_off == 1 else 1
+            search_offsets[plat] = (curr_off % 4) + 1
     _save_json_setting(db, "search_page_offsets", search_offsets)
 
     per_platform_batches: list[list[dict[str, Any]]] = []
     notes: list[str] = []
     products = db.scalars(select(Product).where(Product.active.is_(True))).all()
-    effective_min = max(30, min_intent_score)
+    effective_min = max(25, min_intent_score)
+
+    def _filter_and_score(raw_rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        scored_rows = []
+        for row in raw_rows:
+            post_dt = _parse_any_datetime(row.get("post_created_at"))
+            if post_dt and not _is_within_age_limit(post_dt, fresh_days):
+                continue
+            row_hint = " ".join(
+                p for p in (row.get("display_name", ""), row.get("post_url", ""), row.get("source_hint", "")) if p
+            ).strip()
+            analysis = analyze_lead(
+                username=row.get("username", ""),
+                display_name=row.get("display_name", ""),
+                post_text=row.get("post_text", ""),
+                target_keywords=keywords,
+                products=products,
+                post_created_at=post_dt,
+                source_hint=row_hint,
+                target_states=chosen_states,
+                query_verified_region=str(row.get("query_verified_region") or ""),
+            )
+            if strict_south and (analysis["is_excluded_outside"] or not analysis["is_south_india"]):
+                continue
+            if analysis["intent_score"] >= effective_min:
+                scored_rows.append((analysis["intent_score"], row))
+        scored_rows.sort(key=lambda pair: pair[0], reverse=True)
+        return [r for _, r in scored_rows]
 
     for res in results:
         if isinstance(res, BaseException):
@@ -1930,32 +2224,9 @@ async def run_live_scrape_async(
             continue
         rows, msg = res
         if rows:
-            scored_rows = []
-            for row in rows:
-                post_dt = _parse_any_datetime(row.get("post_created_at"))
-                if post_dt and not _is_within_age_limit(post_dt, fresh_days):
-                    continue
-                row_hint = " ".join(
-                    p for p in (row.get("display_name", ""), row.get("post_url", ""), row.get("source_hint", "")) if p
-                ).strip()
-                analysis = analyze_lead(
-                    username=row.get("username", ""),
-                    display_name=row.get("display_name", ""),
-                    post_text=row.get("post_text", ""),
-                    target_keywords=keywords,
-                    products=products,
-                    post_created_at=post_dt,
-                    source_hint=row_hint,
-                    target_states=chosen_states,
-                    query_verified_region=str(row.get("query_verified_region") or ""),
-                )
-                if strict_south and (analysis["is_excluded_outside"] or not analysis["is_south_india"]):
-                    continue
-                if analysis["intent_score"] >= effective_min:
-                    scored_rows.append((analysis["intent_score"], row))
-            scored_rows.sort(key=lambda pair: pair[0], reverse=True)
-            if scored_rows:
-                per_platform_batches.append([r for _, r in scored_rows])
+            ranked = _filter_and_score(rows)
+            if ranked:
+                per_platform_batches.append(ranked)
         notes.append(msg)
 
     interleaved: list[dict[str, Any]] = []
@@ -1963,6 +2234,42 @@ async def run_live_scrape_async(
         for item in group:
             if item is not None:
                 interleaved.append(item)
+
+    # Smart auto-top-up: if Pass 1 produced fewer than target quota, immediately sweep deeper
+    # rotated South India queries/pages (only when non-strict official mode) to approach 10 leads.
+    if len(interleaved) < min(8, limit_per_platform) and not strict_official:
+        seen_urls = {canonicalize_url(str(it.get("post_url") or "")) for it in interleaved}
+        topup_tasks = []
+        async with httpx.AsyncClient(timeout=8.5) as topup_client:
+            for plat in norm_platforms:
+                next_off = int(search_offsets.get(plat, 2) or 2)
+                if plat == "x":
+                    topup_tasks.append(_bounded(plat, _scrape_x_async(topup_client, sem, keywords, limit_per_platform, settings.get("x_bearer_token", ""), target_states=chosen_states, page_offset=next_off, max_age_days=fresh_days, strict_official=strict_official, search_sem=search_sem)))
+                elif plat == "instagram":
+                    topup_tasks.append(_bounded(plat, _scrape_instagram_async(topup_client, sem, keywords=keywords, limit=limit_per_platform, instagram_token=settings.get("instagram_access_token", ""), instagram_user_id=settings.get("instagram_user_id", ""), apify_token=settings.get("apify_token", ""), dataset_ids=settings.get("apify_dataset_ids", []), target_states=chosen_states, page_offset=next_off, max_age_days=fresh_days, strict_official=strict_official, hashtag_cache=ig_hashtag_cache, search_sem=search_sem)))
+                elif plat == "facebook":
+                    topup_tasks.append(_bounded(plat, _scrape_facebook_async(topup_client, sem, keywords=keywords, limit=limit_per_platform, facebook_token=settings.get("facebook_access_token", ""), page_ids=settings.get("facebook_page_ids", []), apify_token=settings.get("apify_token", ""), dataset_ids=settings.get("apify_dataset_ids", []), target_states=chosen_states, page_offset=next_off, max_age_days=fresh_days, strict_official=strict_official, search_sem=search_sem)))
+            if topup_tasks:
+                topup_res = await asyncio.gather(*topup_tasks, return_exceptions=True)
+                for res in topup_res:
+                    if isinstance(res, tuple):
+                        extra_rows, _ = res
+                        for it in _filter_and_score(extra_rows):
+                            cu = canonicalize_url(str(it.get("post_url") or ""))
+                            if cu not in seen_urls:
+                                seen_urls.add(cu)
+                                interleaved.append(it)
+                if reddit_cursors != reddit_cursors_snapshot:
+                    _save_json_setting(db, "reddit_page_cursors", reddit_cursors)
+
+    if interleaved:
+        rm3_next = extract_rm3_expansion_terms(
+            [str(it.get("post_text") or "") for it in interleaved[:16]],
+            keywords,
+            top_k=6,
+        )
+        if rm3_next:
+            _save_json_setting(db, "rm3_feedback_state", {"terms": rm3_next})
 
     return ingest_candidates(
         db=db,

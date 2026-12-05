@@ -117,6 +117,9 @@ export function App() {
   const [selectedTopics, setSelectedTopics] = useState<string[]>([
     "Weight Loss & Formula 1",
     "Afresh & 3PM Energy",
+    "Bloating & Herbal Aloe",
+    "Skin Booster & Glow",
+    "PCOS & Postpartum",
   ]);
   const [customTopic, setCustomTopic] = useState("");
 
@@ -217,7 +220,7 @@ export function App() {
         await api.updateCustomer(c.id, { drafted_dm: draftText });
       }
       if (navigator.clipboard && draftText) {
-        await navigator.clipboard.writeText(draftText).catch(() => {});
+        await navigator.clipboard.writeText(draftText).catch(() => { });
       }
       const res = await api.recordDmOpened(c.id, true);
       if (res.dm_url) {
@@ -300,21 +303,21 @@ export function App() {
       const userKws = opts?.overrideKeywords
         ? opts.overrideKeywords
         : Array.from(
-            new Set([
-              ...(customTopic.trim() ? [customTopic.trim()] : []),
-              ...activePresets.flatMap((p) => p.keywords),
-              ...(activePresets.length === 0 && !customTopic.trim() ? settings?.target_keywords || [] : []),
-            ])
-          );
+          new Set([
+            ...(customTopic.trim() ? [customTopic.trim()] : []),
+            ...activePresets.flatMap((p) => p.keywords),
+            ...(activePresets.length === 0 && !customTopic.trim() ? settings?.target_keywords || [] : []),
+          ])
+        );
 
       const mergedSubs = opts?.overrideSubs
         ? opts.overrideSubs
         : Array.from(
-            new Set([
-              ...activePresets.flatMap((p) => p.subs),
-              ...(settings?.reddit_subreddits || []),
-            ])
-          );
+          new Set([
+            ...activePresets.flatMap((p) => p.subs),
+            ...(settings?.reddit_subreddits || []),
+          ])
+        );
 
       const enabled = settings?.enabled_platforms?.length
         ? settings.enabled_platforms
@@ -347,10 +350,8 @@ export function App() {
       await refreshAll();
       if (res.run.inserted_new > 0) {
         showToast(`Found ${res.run.inserted_new} fresh South India buyers!`);
-      } else if (res.run.notes) {
-        showToast(res.run.notes.split(" | ")[0] || "Checked TN, KA, KL & AP—try adding more topics or check API settings.");
       } else {
-        showToast("Checked TN, KA, KL & AP—try adding more topics or relaxing freshness days!");
+        showToast("Checked Tamil Nadu, Karnataka, Kerala & Andhra Pradesh—try widening Freshness days or adding more topics!");
       }
     } catch (err) {
       showToast(`Search hit a snag (${err instanceof Error ? err.message : "network issue"}). Try again!`);
@@ -445,10 +446,10 @@ export function App() {
   const visiblePipelineCustomers =
     activeView === "pipeline"
       ? customers.filter((c) => {
-          const statusOk = pipelineStatusFilter === "all" ? c.status !== "new" : true;
-          const stateOk = pipelineStateFilter === "all" ? true : c.region_state === pipelineStateFilter;
-          return statusOk && stateOk;
-        })
+        const statusOk = pipelineStatusFilter === "all" ? c.status !== "new" : true;
+        const stateOk = pipelineStateFilter === "all" ? true : c.region_state === pipelineStateFilter;
+        return statusOk && stateOk;
+      })
       : customers;
 
   const counts = dashboard?.counts_by_status || {};
@@ -636,11 +637,6 @@ export function App() {
                 )}
               </div>
 
-              {dashboard?.last_run?.notes && (
-                <div style={{ fontSize: 11.5, color: "var(--ink-muted)", borderTop: "1px dashed var(--border)", paddingTop: 6 }}>
-                  <strong>Last Connector Run:</strong> {dashboard.last_run.notes}
-                </div>
-              )}
             </div>
 
             {scouting ? (

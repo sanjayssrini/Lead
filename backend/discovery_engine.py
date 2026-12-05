@@ -126,47 +126,59 @@ def build_rag_fusion_queries(
         clean_terms = [("hairfall" if tok.lower() == "hair fall" else tok) for tok in clean_terms]
         clean_terms = list(dict.fromkeys(clean_terms))
 
+    chosen = [s for s in target_states if s in state_anchors] or list(state_anchors.keys())
+    step = max(0, (max(1, page_offset) - 1) if page_offset < 10 else ((page_offset - 1) // 10))
+    shift = step % len(chosen)
+    rotated = chosen[shift:] + chosen[:shift]
+    if len(clean_terms) > 2 and step > 0:
+        t_shift = step % len(clean_terms)
+        clean_terms = clean_terms[t_shift:] + clean_terms[:t_shift]
+
     kw_0 = clean_terms[0]
     kw_1 = clean_terms[1] if len(clean_terms) > 1 else kw_0
     kw_2 = clean_terms[2] if len(clean_terms) > 2 else kw_1
+    kw_3 = clean_terms[3] if len(clean_terms) > 3 else kw_0
 
-    chosen = [s for s in target_states if s in state_anchors] or list(state_anchors.keys())
-    shift = 1 if (page_offset > 1 and len(chosen) > 1) else 0
-    rotated = chosen[shift:] + chosen[:shift]
-
-    def _pick_city(idx: int) -> str:
+    def _pick_city(idx: int, alt: int = 0) -> str:
         st_name = rotated[idx % len(rotated)]
         cities = state_anchors.get(st_name, [])
         if not cities:
             return "Chennai"
         # Yahoo indexes "Bangalore" ~5x more often than "Bengaluru" on IG/X/Threads/FB
-        if st_name == "Karnataka" and "Bangalore" in cities and page_offset <= 1:
+        if st_name == "Karnataka" and "Bangalore" in cities and (alt + step) % 2 == 0:
             return "Bangalore"
-        city_idx = 1 if (page_offset > 1 and len(cities) > 1) else 0
+        city_idx = (alt + step) % len(cities)
         return cities[city_idx]
 
     c0 = _pick_city(0)
     c1 = _pick_city(1)
     c2 = _pick_city(2)
-    c3 = _pick_city(3) if len(rotated) > 3 else _pick_city(1)
+    c3 = _pick_city(3) if len(rotated) > 3 else _pick_city(0, alt=1)
+    c0_alt = _pick_city(0, alt=1)
 
     if platform == "instagram":
         return [
-            f"site:instagram.com {c0} {kw_0}",
-            f"site:instagram.com {c1} {kw_1}",
-            f"site:instagram.com/reel {c2} {kw_2}",
+            f"site:instagram.com/p {c0} {kw_0}",
+            f"site:instagram.com/reel {c1} {kw_1}",
+            f"site:instagram.com {c1} {kw_2}",
+            f"site:instagram.com/p {c2} {kw_0}",
+            f"site:instagram.com/reel {c3} {kw_3}",
         ]
     if platform == "threads":
         return [
             f"site:threads.com {c0} {kw_0}",
             f"site:threads.com {c1} {kw_1}",
             f"site:threads.com {c2} {kw_2}",
+            f"site:threads.com {c3} {kw_0}",
+            f"site:threads.com {c0_alt} {kw_1}",
         ]
     if platform == "facebook":
         return [
-            f"site:facebook.com {c0} {kw_1}",
             f"site:facebook.com {c1} {kw_0}",
-            f"site:facebook.com {c2} {kw_2}",
+            f"site:facebook.com {c0} {kw_1}",
+            f"site:facebook.com/groups {c2} {kw_2}",
+            f"site:facebook.com {c3} {kw_0}",
+            f"site:facebook.com/groups {c0} {kw_3}",
         ]
     if platform == "reddit":
         return [
@@ -176,7 +188,9 @@ def build_rag_fusion_queries(
     return [
         f"site:x.com {c1} {kw_0}",
         f"site:x.com {c0} {kw_1}",
-        f"site:x.com {c3} {kw_0}",
+        f"site:x.com {c2} {kw_0}",
+        f"site:x.com {c3} {kw_2}",
+        f"site:x.com {c0_alt} {kw_0}",
     ]
 
 
@@ -490,7 +504,8 @@ async def _async_yahoo_get(
     page_offset: int,
 ) -> list[dict[str, Any]]:
     try:
-        return await asyncio.to_thread(_run_primp_yahoo_sync, query, platform, timelimit, page_offset)
+        # Always query Yahoo Page 1 while rotating query lenses via page_offset
+        return await asyncio.to_thread(_run_primp_yahoo_sync, query, platform, timelimit, 1)
     except Exception:
         return []
 
@@ -517,11 +532,13 @@ async def discover_social_candidates_async(
     async def _run_lens(idx: int, q: str) -> list[dict[str, Any]]:
         async with gate:
             rows = await _async_yahoo_get(http_client, q, platform, timelimit, page_offset)
+            if not rows and timelimit == "w":
+                rows = await _async_yahoo_get(http_client, q, platform, "m", page_offset)
             if not rows:
                 rows = await asyncio.to_thread(_run_ddgs_query_sync, q, "yahoo", timelimit, max_per_query, platform)
             return rows
 
-    lens_results = await asyncio.gather(*[_run_lens(i, q) for i, q in enumerate(queries[:3])], return_exceptions=True)
+    lens_results = await asyncio.gather(*[_run_lens(i, q) for i, q in enumerate(queries[:4])], return_exceptions=True)
     for res in lens_results:
         if isinstance(res, list) and res:
             for item in res:

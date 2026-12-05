@@ -152,6 +152,10 @@ OUTSIDE_INDIA_AND_GLOBAL_TERMS = [
 ]
 
 HIGH_INTENT_PHRASES = [
+    ("weight loss", 30),
+    ("weight gain", 30),
+    ("fat loss", 30),
+    ("muscle gain", 30),
     ("looking for", 26),
     ("recommendations", 26),
     ("recommend", 22),
@@ -239,6 +243,10 @@ WELLNESS_SIGNALS = [
     ("dull skin", 16, "Skin, Hair & Bridal Glow"),
     ("hair fall", 16, "Skin, Hair & Bridal Glow"),
     ("hairfall", 16, "Skin, Hair & Bridal Glow"),
+    ("hair loss", 16, "Skin, Hair & Bridal Glow"),
+    ("losing hair", 16, "Skin, Hair & Bridal Glow"),
+    ("losing my hair", 16, "Skin, Hair & Bridal Glow"),
+    ("hair thinning", 16, "Skin, Hair & Bridal Glow"),
     ("hard water", 12, "Skin, Hair & Bridal Glow"),
     ("herbal aloe", 20, "Digestive Wellness"),
     ("aloe", 14, "Digestive Wellness"),
@@ -397,6 +405,17 @@ def detect_south_india_location(
 
     sub_match = re.search(r"r/([a-z0-9_]+)", combined)
     sub_name = sub_match.group(1) if sub_match else ""
+    outside_sub_stems = (
+        "hyderabad", "telangana", "mumbai", "delhi", "pune", "kolkata",
+        "odisha", "berhampur", "gujarat", "punjab", "haryana", "bihar", "goa",
+    )
+    sub_has_outside = bool(sub_name and any(o in sub_name for o in outside_sub_stems))
+    dynamic_sub_stems: dict[str, tuple[str, ...]] = {
+        "Tamil Nadu": ("chennai", "tamil", "coimbatore", "madurai", "salem", "trichy", "madras", "pondicherry", "kovai"),
+        "Karnataka": ("bangalore", "bengaluru", "karnataka", "mysore", "mysuru", "mangalore", "udupi", "bondhaluru"),
+        "Kerala": ("kerala", "kochi", "cochin", "trivandrum", "thiruvananthapuram", "calicut", "kozhikode", "thrissur", "mallu", "malayalam"),
+        "Andhra Pradesh": ("andhra", "vizag", "visakhapatnam", "vijayawada", "guntur", "tirupati", "nellore", "rajahmundry", "kakinada"),
+    }
 
     for state, cfg in STATE_LOCATION_SIGNALS.items():
         pts = 0
@@ -404,7 +423,9 @@ def detect_south_india_location(
         state_signals: list[str] = []
         state_dialects: list[str] = []
 
-        if sub_name and sub_name in cfg["subs"]:
+        if sub_name and not sub_has_outside and (
+            sub_name in cfg["subs"] or any(st_stem in sub_name for st_stem in dynamic_sub_stems.get(state, ()))
+        ):
             pts += 45
             state_signals.append(f"r/{sub_name}")
 
@@ -440,6 +461,16 @@ def detect_south_india_location(
 
     # Explicit Indian fitness/women hubs boost when no outside region conflicts
     has_outside = any(_word_hit(combined, o) for o in OUTSIDE_INDIA_AND_GLOBAL_TERMS)
+    if sub_has_outside or (has_outside and not best_city and best_score < 60):
+        return {
+            "is_south_india": False,
+            "state": "",
+            "city": "",
+            "confidence": 0,
+            "signals": [],
+            "dialect_cues": dialect_cues,
+            "is_excluded_outside": True,
+        }
     if best_score >= 25:
         is_south = best_state in allowed
         return {
