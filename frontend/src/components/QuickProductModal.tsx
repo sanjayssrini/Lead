@@ -185,7 +185,7 @@ export const QuickProductModal: React.FC<QuickProductModalProps> = ({
                 required
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                placeholder="e.g. Herbalife Formula 1 Shake"
+                placeholder="e.g. Daily Meal & Nutrition Shake"
               />
             </div>
             <div className="field">

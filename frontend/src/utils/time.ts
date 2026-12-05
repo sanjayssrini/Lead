@@ -2,7 +2,7 @@ export interface FormattedPostTime {
   label: string;
   exactLabel: string;
   urgencyLabel: string;
-  urgencyTone: "golden" | "fresh" | "week" | "older";
+  urgencyTone: "fresh" | "week" | "month" | "older";
   ageHours: number | null;
 }
 
@@ -56,15 +56,15 @@ export function formatPostTiming(
 
     let urgencyLabel = "Older";
     let urgencyTone: FormattedPostTime["urgencyTone"] = "older";
-    if (hrs <= 6) {
-      urgencyLabel = "Strike Now (<6h)";
-      urgencyTone = "golden";
-    } else if (hrs <= 24) {
-      urgencyLabel = "Fresh (<24h)";
+    if (hrs < 24) {
+      urgencyLabel = "Fresh - Today";
       urgencyTone = "fresh";
-    } else if (hrs <= 168) {
-      urgencyLabel = "This Week";
+    } else if (hrs < 168) {
+      urgencyLabel = "This week";
       urgencyTone = "week";
+    } else if (hrs < 720) {
+      urgencyLabel = "This Month";
+      urgencyTone = "month";
     }
 
     return {
@@ -82,7 +82,7 @@ export function formatPostTiming(
     label: `Found ${capRel} (${capExact}) · Source date hidden`,
     exactLabel: capExact,
     urgencyLabel: "Date Unverified",
-    urgencyTone: "week",
+    urgencyTone: "older",
     ageHours: null,
   };
 }

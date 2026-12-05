@@ -778,22 +778,18 @@ def generate_objection_reply(customer: Customer, reply_text: str, tone: str = "f
 
 
 def _compute_golden_window_boost(post_created_at: Optional[datetime]) -> tuple[int, str]:
-    """Temporal decay scoring (arXiv:2512.01171): reward fresh posts, penalize stale posts."""
+    """Temporal decay scoring: reward fresh posts, show This week / This Month / Older."""
     if post_created_at is None:
         return 0, "Date unverified"
     dt = post_created_at if post_created_at.tzinfo else post_created_at.replace(tzinfo=timezone.utc)
     age_hours = max(0.0, (datetime.now(timezone.utc) - dt).total_seconds() / 3600.0)
-    if age_hours <= 6:
-        return 14, "Golden Window (<6h)"
-    if age_hours <= 24:
-        return 9, "Fresh (<24h)"
-    if age_hours <= 72:
-        return 4, "Recent (<3d)"
-    if age_hours <= 168:
-        return 0, "This Week"
-    if age_hours <= 336:
-        return -5, "Older (1-2w)"
-    return -15, "Stale (>14d)"
+    if age_hours < 24:
+        return 12, "Fresh - Today"
+    if age_hours < 168:
+        return 5, "This week"
+    if age_hours < 720:
+        return 0, "This Month"
+    return -10, "Older"
 
 
 def analyze_lead(
